@@ -1,0 +1,68 @@
+This repository contains a modified version of LiquidBounce.
+
+    LiquidBounce
+    Copyright (c) 2015 - 2026 CCBlueX
+    https://github.com/CCBlueX/LiquidBounce
+
+LiquidBounce is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. The full licence text is
+in LICENSE, and is unchanged from upstream.
+
+This version is also distributed under the GNU General Public License version 3.
+
+
+WHAT WAS CHANGED
+----------------
+
+This is a derivative work, not the upstream project. Substantial modifications were made
+to the user interface, the rendering layer, the HUD and several modules. In accordance with
+section 5(a) of the licence, the changes are recorded in the version history itself: every
+commit below the upstream import carries a description of what it altered, and the commits
+made specifically for this fork are the ones after the "port the native client onto the
+upstream sync" commit.
+
+The principal changes relative to upstream are:
+
+  * The browser-based interface (CEF) was removed, and the ClickGUI, HUD and music player
+    were rebuilt on Minecraft's own rendering.
+  * A native UI layer was added, including a map, a position editor and a music player.
+  * New modules were added: VoidPearl, PearlTeleport and Minimap.
+  * Fonts, desk pet and other presentational assets were replaced or added.
+
+No attempt is made to describe every edit here; the history is the authoritative record.
+
+
+SOURCE
+------
+
+The complete corresponding source for this build is this repository. Anyone who receives a
+binary built from it can obtain the source from the same place, which satisfies section 6
+of the licence for distribution through a network.
+
+
+THIRD-PARTY ASSETS
+------------------
+
+The GPL covers the program. Bundled assets keep their own licences, which are recorded next
+to the files:
+
+  * Minecraft assets and code are the property of Mojang Studios and Microsoft, and are not
+    covered by the GPL. This project is not affiliated with or endorsed by either.
+  * Fonts are under the SIL Open Font License; the licence texts sit beside them
+    (NotoSansSC-OFL.txt, Inter-OFL.txt, JetBrainsMono-OFL.txt).
+  * The Live2D mascot artwork and models are covered by the terms in
+    src/main/resources/assets/liquidbounce/live2d/MOCHI2D-LICENSE, and the model's own
+    licence file beside it.
+
+The Microsoft YaHei font was present in early commits of this work and has been removed
+from the entire history: it is proprietary and may not be redistributed. Nothing in this
+repository or its history contains it.
+
+
+NO WARRANTY
+-----------
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU General Public License for more details.

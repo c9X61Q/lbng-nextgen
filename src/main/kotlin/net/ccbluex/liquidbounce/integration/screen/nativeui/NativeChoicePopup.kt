@@ -1,0 +1,76 @@
+/*
+ * This file is part of LiquidBounce (https://github.com/CCBlueX/LiquidBounce)
+ *
+ * Copyright (c) 2015 - 2026 CCBlueX
+ *
+ * LiquidBounce is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+package net.ccbluex.liquidbounce.integration.screen.nativeui
+
+import net.ccbluex.liquidbounce.config.types.Value
+import net.ccbluex.liquidbounce.config.types.list.ItemListValue
+import net.ccbluex.liquidbounce.config.types.list.MultiChoiceListValue
+import net.ccbluex.liquidbounce.config.types.list.Tagged
+
+/**
+ * One row of a multi-select popup. [isSelected] reads the owning [Value] instead of a copy, so the popup cannot
+ * drift away from the configuration.
+ */
+class ChoiceEntry(
+    val label: String,
+    val isSelected: () -> Boolean,
+    val toggle: () -> Unit,
+)
+
+/**
+ * A multi-select popup built from a real `Value`; the screen only draws it and forwards clicks.
+ */
+class ChoicePopup(
+    val title: String,
+    val entries: List<ChoiceEntry>,
+)
+
+fun choicePopupFor(value: Value<*>): ChoicePopup? = when (value) {
+    is MultiChoiceListValue<*> -> multiChoicePopup(value)
+    is ItemListValue<*, *> -> itemListPopup(value)
+    else -> null
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun multiChoicePopup(value: MultiChoiceListValue<*>): ChoicePopup {
+    val multi = value as MultiChoiceListValue<Tagged>
+    return ChoicePopup(
+        valueDisplayName(value.name),
+        multi.choices.map { choice ->
+            ChoiceEntry(
+                label = optionDisplayName(choice.tag),
+                isSelected = { multi.get().contains(choice) },
+                toggle = { multi.toggle(choice) },
+            )
+        },
+    )
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun itemListPopup(value: ItemListValue<*, *>): ChoicePopup {
+    val itemList = value as ItemListValue<MutableSet<Any?>, Any?>
+    return ChoicePopup(
+        valueDisplayName(value.name),
+        itemList.items.map { item ->
+            ChoiceEntry(
+                label = item.name,
+                isSelected = { itemList.get().contains(item.value) },
+                toggle = {
+                    val selected = itemList.get()
+                    if (!selected.remove(item.value)) {
+                        selected.add(item.value)
+                    }
+                    itemList.set(selected) { }
+                },
+            )
+        },
+    )
+}
