@@ -86,7 +86,7 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
             }
             .take(MAX_BASE_CANDIDATES)
             .mapNotNull { scoreBasePlacement(it, target) }
-            .sortedByDescending { it.targetDamage }
+            .sortedByDescending { it.targetDamage - it.selfDamage }
             .toList()
     }
 
