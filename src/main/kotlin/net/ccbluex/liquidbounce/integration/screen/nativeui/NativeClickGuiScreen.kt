@@ -255,6 +255,15 @@ class NativeClickGuiScreen : Screen("LiquidBounce".asPlainText()) {
         )
     }
 
+    /** Test hook: how many rows the interface card actually has, including the client's own controls. */
+    internal fun mainRowCountForTest(): Int = mainRowEntries().size
+
+    /** Test hook: the current search query, so typing can be verified without reading pixels. */
+    internal fun searchTextForTest(): String = search.text
+
+    /** Test hook: whether the platform's text-input channel is actually running, not just focused in our own state. */
+    internal fun textInputRunningForTest(): Boolean = textInputStarted
+
     /** Test-facing access to the rows a card currently shows, so a click's effect can be checked directly. */
     internal fun firstVisibleModule(category: String): ClientModule? = visibleModules[category]?.firstOrNull()
 
@@ -470,14 +479,17 @@ class NativeClickGuiScreen : Screen("LiquidBounce".asPlainText()) {
     // ---- text input plumbing ----
 
     private fun syncTextInput() {
+        // SDL only produces character events while text input is running. The interface card draws the field inside
+        // the card, not as a screen-space capsule, so there is no screen rectangle to key this off: the field being
+        // edited is what decides, and the IME rectangle is only a placement hint when one exists.
+        if (!isTextInputActive) {
+            stopTextInput()
+            return
+        }
         val rect = when {
             valueEditor != null -> editorRect
             searchFocused -> searchRect
             else -> null
-        }
-        if (rect == null && !(isWorldMode && isTextInputActive)) {
-            stopTextInput()
-            return
         }
         val manager = mc.textInputManager()
         if (!textInputStarted) {
@@ -2446,8 +2458,8 @@ class NativeClickGuiScreen : Screen("LiquidBounce".asPlainText()) {
         val GRID_GAP = FlatGridLayout.GAP
         const val LONG_PRESS_MILLIS = 250L
 
-        /** Rows the interface card draws beyond one per category: the music switch and the desk pet's. */
-        const val MAIN_EXTRA_ROWS = 3
+        /** Rows beyond one per category: music, the desk pet, the position editor and the language card. */
+        const val MAIN_EXTRA_ROWS = 4
 
         /** Tag of the language card; it is not a module, so it is not a settings tag either. */
         const val LANGUAGE_CARD = "language"

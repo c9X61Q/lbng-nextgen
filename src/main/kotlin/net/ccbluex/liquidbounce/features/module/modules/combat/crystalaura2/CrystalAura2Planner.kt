@@ -145,7 +145,7 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
         val reached = ModuleCrystalAura2.range.get().toDouble()
         val best = CrystalAura2Spots.crystalsAround(target.position(), reached)
             .mapNotNull(CrystalAura2Spots::scoreDetonation)
-            .maxByOrNull { it.targetDamage - it.selfDamage }
+            .maxByOrNull { it.efficiency }
             ?: return null
 
         val aimed = raytraceBox(
@@ -181,9 +181,9 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
         val bases = CrystalAura2Spots.placementBases(target, ModuleCrystalAura2.range.get())
         val best = bases
             .mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
-            // Net damage, not raw target damage: a base next to the enemy usually sits next to the player too, so
-            // maximising target damage alone picks the spot that hurts the player most and then trips the safety rules.
-            .maxByOrNull { it.targetDamage - it.selfDamage }
+            // The reference implementation picks the most efficient direct placement, and only falls back to placing
+            // an obsidian base when no direct spot is worth using.
+            .maxByOrNull { it.efficiency }
             ?: run {
                 reason = if (bases.isEmpty()) {
                     ModuleCrystalAura2.Stage.NoBase

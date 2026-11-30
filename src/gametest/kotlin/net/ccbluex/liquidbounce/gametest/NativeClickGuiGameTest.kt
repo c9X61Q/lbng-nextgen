@@ -27,6 +27,7 @@ import net.ccbluex.liquidbounce.integration.screen.nativeui.ChoicePopup
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.render.FontManager
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext
+import net.minecraft.client.input.CharacterEvent
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
@@ -72,6 +73,39 @@ class NativeClickGuiGameTest : ClientGameTest({ context: ClientGameTestContext -
         check(context.fromClient { (it.gui.screen() as NativeClickGuiScreen).mainRowsForTest()[1] > 0f }) {
             "The main card has no rows: " +
                 context.fromClient { (it.gui.screen() as NativeClickGuiScreen).mainRowsForTest().toList() }
+        }
+
+        // Every row the painter and the hit test walk must fit the geometry the card was laid out with: a count one
+        // short puts the last control (the language card) past the bottom rim, where it is neither drawn nor clickable.
+        check(context.fromClient {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            val rows = screen.mainRowsForTest()
+            rows[4] == screen.mainRowCountForTest() * rows[1]
+        }) {
+            "The interface card's geometry does not cover all its rows: " +
+                context.fromClient {
+                    val screen = it.gui.screen() as NativeClickGuiScreen
+                    "rows=${screen.mainRowCountForTest()} layout=${screen.mainRowsForTest().toList()}"
+                }
+        }
+
+        // Typing goes into the search field. This is the whole point of the field, so it is checked directly instead
+        // of being inferred from a screenshot of the hint text.
+        context.fromClient {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            screen.charTyped(CharacterEvent('c'.code))
+            screen.charTyped(CharacterEvent('o'.code))
+        }
+        context.waitTicks(2)
+        check(context.fromClient { (it.gui.screen() as NativeClickGuiScreen).searchTextForTest() } == "co") {
+            "Typing did not reach the search field: query='" +
+                context.fromClient { (it.gui.screen() as NativeClickGuiScreen).searchTextForTest() } + "'"
+        }
+        context.input.pressKey(InputConstants.KEY_BACKSPACE)
+        context.input.pressKey(InputConstants.KEY_BACKSPACE)
+        context.waitTicks(2)
+        check(context.fromClient { (it.gui.screen() as NativeClickGuiScreen).searchTextForTest().isEmpty() }) {
+            "Backspace did not clear the search field"
         }
 
         // Switching a category on from the main card gives it a card of its own, to the right of the main card.

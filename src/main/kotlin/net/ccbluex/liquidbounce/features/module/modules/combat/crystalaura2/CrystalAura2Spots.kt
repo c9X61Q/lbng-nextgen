@@ -27,9 +27,11 @@ import net.ccbluex.liquidbounce.utils.math.topCenter
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
+import net.minecraft.world.level.ServerExplosion
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import kotlin.math.sqrt
 
 /**
  * The candidate layer: which spots a crystal may go on, which crystals may be hit, and what either would cost.
@@ -42,6 +44,7 @@ import net.minecraft.world.phys.Vec3
  * where it will be: the spec is explicit that an estimate must not be presented as a confirmed value, and a number that
  * is silently a guess is worse than no number.
  */
+@Suppress("TooManyFunctions")
 internal object CrystalAura2Spots : MinecraftShortcuts {
 
     /** Where a crystal would go, and what it would cost. */
@@ -52,6 +55,8 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         val explosion: Vec3,
         val selfDamage: Float,
         val targetDamage: Float,
+        /** Normalised explosion damage, the metric the action is chosen by. */
+        val efficiency: Float,
     )
 
     /** A crystal already in the world, and what detonating it would cost. */
@@ -59,6 +64,7 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         val crystal: EndCrystal,
         val selfDamage: Float,
         val targetDamage: Float,
+        val efficiency: Float,
     )
 
     /**
@@ -79,14 +85,19 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
     }
 
     fun basePlacements(target: LivingEntity, radius: Float): List<Placement> {
+        // The reference searches two levels only: the player's own level and the one above it, with the obsidian going
+        // underneath. Letting the sphere put a base above the target's head buries the blast in the base itself, and
+        // each refused crystal then adds another base until the target is walled in.
+        val highestBaseY = player.blockPosition().y
         return searchPositions(target, radius).asSequence()
             .filter { base ->
-                base.stateOrEmpty.canBeReplaced() && world.isEmptyBlock(base.above()) &&
+                base.y <= highestBaseY &&
+                    base.stateOrEmpty.canBeReplaced() && world.isEmptyBlock(base.above()) &&
                     base.isUnobstructed() && crystalSpaceClear(base)
             }
             .take(MAX_BASE_CANDIDATES)
             .mapNotNull { scoreBasePlacement(it, target) }
-            .sortedByDescending { it.targetDamage - it.selfDamage }
+            .sortedByDescending { it.efficiency }
             .toList()
     }
 
@@ -136,8 +147,8 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
     /**
      * Scores placing a crystal on [base], or returns `null` when the spot breaks a safety rule.
      *
-     * A spot is refused when it would hurt the player more than `maxSelfDamage`, leave them below `minHealth`, or deal
-     * less than `minEnemyDamage` to the target - the same three refusals the settings name, in that order.
+     * A spot is refused when it would hurt the player more than `maxSelfDamage`, leave them below `minHealth`, or the
+     * blast where the target stands is weaker than `minEfficiency` - the same three refusals the settings name.
      */
     fun scorePlacement(base: BlockPos, target: LivingEntity): Placement? = scorePlacement(base, target, null)
 
@@ -152,14 +163,14 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
             include = include,
         )
         if (!safe(self)) return null
+        val efficiency = efficiencyOf(target, explosion)
+        if (!worth(efficiency)) return null
         val dealt = target.getDamageFromExplosion(
             explosion,
             maxBlastResistance = TERRAIN_BLAST_RESISTANCE,
             include = include,
         )
-        if (dealt < ModuleCrystalAura2.Advanced.minEnemyDamage.get()) return null
-        if (!efficient(self, dealt)) return null
-        return Placement(base, explosion, self, dealt)
+        return Placement(base, explosion, self, dealt, efficiency)
     }
 
     /** Scores detonating [crystal], or returns `null` when it breaks a safety rule. */
@@ -168,24 +179,32 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         val explosion = crystal.position()
         val self = player.getDamageFromExplosion(explosion, maxBlastResistance = TERRAIN_BLAST_RESISTANCE)
         if (!safe(self)) return null
+        val efficiency = efficiencyOf(target, explosion)
+        if (!worth(efficiency)) return null
         val dealt = target.getDamageFromExplosion(explosion, maxBlastResistance = TERRAIN_BLAST_RESISTANCE)
-        if (dealt < ModuleCrystalAura2.Advanced.minEnemyDamage.get()) return null
-        if (!efficient(self, dealt)) return null
-        return Detonation(crystal, self, dealt)
+        return Detonation(crystal, self, dealt, efficiency)
     }
 
     /**
-     * Whether the hit is worth its cost: the enemy's share of the total damage the explosion deals.
+     * The reference implementation's efficiency: the *unmitigated* explosion damage, normalised by the largest hit a
+     * crystal can deal.
      *
-     * Zero self-damage is always efficient, so the ordinary safe placement at distance is unaffected. A hit that
-     * costs more than it deals is refused instead of being allowed through by a high self-damage ceiling.
+     * Armour is deliberately not applied here. An armoured enemy still stands in the same blast, and scoring by
+     * post-armour HP makes a fight against geared players look worthless even when the crystal lands on their feet -
+     * which is exactly the situation where the aura is supposed to act. Self-damage is judged separately, in real HP,
+     * by [safe].
      */
-    private fun efficient(selfDamage: Float, targetDamage: Float): Boolean {
-        if (selfDamage <= 0f) return true
-        val total = selfDamage + targetDamage
-        if (total <= 0f) return false
-        return targetDamage / total * 100f >= ModuleCrystalAura2.Advanced.minEfficiency.get()
+    private fun efficiencyOf(target: LivingEntity, explosion: Vec3): Float {
+        val normalized = sqrt(target.distanceToSqr(explosion)) / CRYSTAL_DIAMETER
+        if (normalized > 1.0) return -1f
+        val density = ServerExplosion.getSeenPercent(explosion, target)
+        val impact = (1.0 - normalized) * density
+        val damage = (impact * impact + impact) / 2.0 * DAMAGE_SCALE * CRYSTAL_DIAMETER + 1.0
+        return (damage / MAX_RAW_DAMAGE).toFloat()
     }
+
+    private fun worth(efficiency: Float): Boolean =
+        efficiency > 0f && efficiency * 100f >= ModuleCrystalAura2.Advanced.minEfficiency.get()
 
     /**
      * Whether taking [selfDamage] is acceptable.
@@ -206,6 +225,12 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
      * is what the game does and what the module has to agree with.
      */
     private const val TERRAIN_BLAST_RESISTANCE = 9f
+
+    /** Crystal blast radius, the modern damage scale, and the raw damage a point-blank crystal approaches. */
+    private const val CRYSTAL_DIAMETER = 12.0
+    private const val DAMAGE_SCALE = 8.0
+    private const val MAX_RAW_DAMAGE = DAMAGE_SCALE * CRYSTAL_DIAMETER + 1.0
+
     private const val MAX_SCORED_BASES = 64
     private const val MAX_BASE_CANDIDATES = 32
 

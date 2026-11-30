@@ -21,6 +21,7 @@ package net.ccbluex.liquidbounce.gametest
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.gametest.harness.command
 import net.ccbluex.liquidbounce.config.ConfigSystem
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.CrystalAura2Planner
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.CrystalAura2Spots
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2
 import net.ccbluex.liquidbounce.utils.entity.getDamageFromExplosion
@@ -33,8 +34,10 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.client.player.RemotePlayer
+import net.minecraft.world.level.ServerExplosion
 import net.minecraft.world.level.block.Blocks
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /** How many ticks the loop is given to place and detonate. */
 private const val PLACE_WAIT_TICKS = 200
@@ -86,7 +89,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         fun presetDefaults(): Triple<Float, Float, Int> = client {
             Triple(
                 ModuleCrystalAura2.Advanced.maxSelfDamage.get(),
-                ModuleCrystalAura2.Advanced.minEnemyDamage.get(),
+                ModuleCrystalAura2.Advanced.minEfficiency.get().toFloat(),
                 ModuleCrystalAura2.Advanced.placeDelay.get(),
             )
         }
@@ -169,7 +172,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val basesNow = CrystalAura2Spots.placementBases(target, 6f)
             val scored = basesNow.mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
             "target=${target.blockPosition()} bases=${basesNow.size} scored=${scored.size} " +
-                "minEnemy=${ModuleCrystalAura2.Advanced.minEnemyDamage.get()} " +
+                "minEff=${ModuleCrystalAura2.Advanced.minEfficiency.get()} " +
                 "maxSelf=${ModuleCrystalAura2.Advanced.maxSelfDamage.get()} " +
                 "dmg=${scored.map { it.targetDamage }} self=${scored.map { it.selfDamage }}"
         }
@@ -312,8 +315,23 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             }
         }
 
+        val baseDiag = client { m ->
+            val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
+            val bases = CrystalAura2Spots.placementBases(target, 4.5f)
+            val raw = bases.joinToString(",") { base ->
+                val explosion = base.topCenter
+                val density = ServerExplosion.getSeenPercent(explosion, target)
+                val normalized = sqrt(target.distanceToSqr(explosion)) / 12.0
+                val impact = (1.0 - normalized) * density
+                val damage = (impact * impact + impact) / 2.0 * 8.0 * 12.0 + 1.0
+                val self = m.player!!.getDamageFromExplosion(explosion, maxBlastResistance = 9f)
+                "$base(density=%.2f,eff=%.3f,self=%.1f)".format(density, damage / 97.0, self)
+            }
+            "stage=${ModuleCrystalAura2.currentStageForTest()} reason=${CrystalAura2Planner.lastReasonForTest()} raw=[$raw]"
+        }
+        println("[CrystalAura2-baseplace] $baseDiag")
         check(baseSeen) { "The module never placed an obsidian base" }
-        check(crystalSeen) { "The module placed a base but never placed a crystal on it" }
+        check(crystalSeen) { "The module placed a base but never placed a crystal on it ($baseDiag)" }
         check(basePresentWithFirstCrystal) { "A crystal appeared before its obsidian base" }
         check(damaged) { "The automatic base-and-crystal sequence did not damage the target" }
         client { ModuleCrystalAura2.enabled = false }
@@ -523,7 +541,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val scored = basesNow.mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
             "playerArmor=${player.armorValue} targetArmor=${target.armorValue} " +
                 "bases=${basesNow.size} scored=${scored.size} raw=[$raw] " +
-                "minEnemy=${ModuleCrystalAura2.Advanced.minEnemyDamage.get()} " +
+                "minEff=${ModuleCrystalAura2.Advanced.minEfficiency.get()} " +
                 "maxSelf=${ModuleCrystalAura2.Advanced.maxSelfDamage.get()} " +
                 "minHealth=${ModuleCrystalAura2.Advanced.minHealth.get()} " +
                 "playerHealth=${player.health}"

@@ -148,26 +148,20 @@ object ModuleCrystalAura2 : ClientModule(
 
     internal object Advanced : ValueGroup("Advanced") {
         /**
-         * Absolute ceiling for the damage one explosion may deal to the player.
+         * Absolute ceiling for the damage one explosion may deal to the player, in real HP after armour.
          *
-         * This is the *anti-suicide* ceiling, not the "worth it" test: a close-range crystal normally costs more than
-         * 2 HP even with armour, so a 2 HP default rejects every legal base and the module idles forever in real
-         * fights. [minEfficiency] decides whether a hit is worth its cost; this number only refuses hits that are too
-         * expensive outright.
+         * This is the safety ceiling, not the "worth it" test: [minEfficiency] decides that, and it is measured in
+         * unmitigated blast damage, so a geared enemy does not make every placement look worthless.
          */
-        val maxSelfDamage = float("MaxSelfDamage", 12f, 0f..20f, "HP").onChanged { advancedEdited() }
-
-        /** How much damage a crystal has to deal to the target to be worth placing or hitting. */
-        val minEnemyDamage = float("MinEnemyDamage", 5f, 0f..20f, "HP").onChanged { advancedEdited() }
+        val maxSelfDamage = float("MaxSelfDamage", 14f, 0f..20f, "HP").onChanged { advancedEdited() }
 
         /**
-         * Share of the explosion's total damage that must land on the enemy, in percent.
+         * How strong the blast has to be where the enemy stands, as a percentage of a point-blank crystal.
          *
-         * An absolute self-damage ceiling alone cannot tell a good trade from a bad one: hurting the enemy for 5 HP
-         * while taking 10 HP is a loss even when both numbers are inside their limits. 50 means the enemy must take at
-         * least as much as the player, which is the usual "efficient" crystal trade.
+         * This is the reference implementation's `Min efficiency`: unmitigated damage divided by the largest hit a
+         * crystal can deal, so 50 means the enemy is close enough to the blast to be worth the crystal.
          */
-        val minEfficiency = int("MinEfficiency", 50, 0..100, "%").onChanged { advancedEdited() }
+        val minEfficiency = int("MinEfficiency", 20, 0..100, "%").onChanged { advancedEdited() }
 
         /** Never take an action that would leave the player below this much health. */
         val minHealth = float("MinHealth", 4f, 0f..20f, "HP").onChanged { advancedEdited() }
@@ -190,10 +184,9 @@ object ModuleCrystalAura2 : ClientModule(
         fun apply(preset: Preset) {
             when (preset) {
                 Preset.Conservative -> {
-                    maxSelfDamage.set(6f)
-                    minEnemyDamage.set(8f)
+                    maxSelfDamage.set(8f)
                     minHealth.set(8f)
-                    minEfficiency.set(70)
+                    minEfficiency.set(35)
                     placeDelay.set(150)
                     breakDelay.set(150)
                     basePlaceDelay.set(200)
@@ -201,19 +194,17 @@ object ModuleCrystalAura2 : ClientModule(
 
                 Preset.Aggressive -> {
                     maxSelfDamage.set(19f)
-                    minEnemyDamage.set(3f)
                     minHealth.set(2f)
-                    minEfficiency.set(35)
+                    minEfficiency.set(10)
                     placeDelay.set(0)
                     breakDelay.set(0)
                     basePlaceDelay.set(50)
                 }
 
                 else -> {
-                    maxSelfDamage.set(12f)
-                    minEnemyDamage.set(5f)
+                    maxSelfDamage.set(14f)
                     minHealth.set(4f)
-                    minEfficiency.set(50)
+                    minEfficiency.set(20)
                     placeDelay.set(50)
                     breakDelay.set(50)
                     basePlaceDelay.set(100)
