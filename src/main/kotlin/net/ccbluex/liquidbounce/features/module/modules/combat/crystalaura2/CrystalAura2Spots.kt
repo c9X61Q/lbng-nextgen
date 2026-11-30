@@ -158,6 +158,7 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
             include = include,
         )
         if (dealt < ModuleCrystalAura2.Advanced.minEnemyDamage.get()) return null
+        if (!efficient(self, dealt)) return null
         return Placement(base, explosion, self, dealt)
     }
 
@@ -169,7 +170,21 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         if (!safe(self)) return null
         val dealt = target.getDamageFromExplosion(explosion, maxBlastResistance = TERRAIN_BLAST_RESISTANCE)
         if (dealt < ModuleCrystalAura2.Advanced.minEnemyDamage.get()) return null
+        if (!efficient(self, dealt)) return null
         return Detonation(crystal, self, dealt)
+    }
+
+    /**
+     * Whether the hit is worth its cost: the enemy's share of the total damage the explosion deals.
+     *
+     * Zero self-damage is always efficient, so the ordinary safe placement at distance is unaffected. A hit that
+     * costs more than it deals is refused instead of being allowed through by a high self-damage ceiling.
+     */
+    private fun efficient(selfDamage: Float, targetDamage: Float): Boolean {
+        if (selfDamage <= 0f) return true
+        val total = selfDamage + targetDamage
+        if (total <= 0f) return false
+        return targetDamage / total * 100f >= ModuleCrystalAura2.Advanced.minEfficiency.get()
     }
 
     /**

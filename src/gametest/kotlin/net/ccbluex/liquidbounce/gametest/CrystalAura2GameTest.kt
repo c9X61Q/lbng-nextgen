@@ -23,8 +23,11 @@ import net.ccbluex.liquidbounce.gametest.harness.command
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.CrystalAura2Spots
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2
+import net.ccbluex.liquidbounce.utils.entity.getDamageFromExplosion
+import net.ccbluex.liquidbounce.utils.math.topCenter
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.combat.shouldBeAttacked
+
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
@@ -477,6 +480,96 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         ticks(10)
         check(client { ModuleCrystalAura2.currentStageForTest() == ModuleCrystalAura2.Stage.NoCrystal }) {
             "Having no crystal item was not reported as NoCrystal"
+        }
+        client { ModuleCrystalAura2.enabled = false }
+        ticks(3)
+    }
+
+    context.restoring(ModuleCrystalAura2) {
+        run("kill @e[type=minecraft:husk]")
+        run("kill @e[type=minecraft:end_crystal]")
+        run("fill ${origin.x - 4} ${origin.y} ${origin.z - 4} " +
+            "${origin.x + 4} ${origin.y + 4} ${origin.z + 8} minecraft:air")
+        run("setblock ${origin.x + 2} ${origin.y - 1} ${origin.z + 4} minecraft:obsidian")
+        run("setblock ${origin.x + 2} ${origin.y} ${origin.z + 4} minecraft:air")
+        run("setblock ${origin.x + 2} ${origin.y + 1} ${origin.z + 4} minecraft:air")
+        run("clear $playerName")
+        run("give $playerName minecraft:end_crystal 64")
+        run("tp $playerName 0.5 ${origin.y} 0.5 0 0")
+        run("summon husk 0.5 ${origin.y} 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
+        run("gamemode survival $playerName")
+        for (slot in listOf("head", "chest", "legs", "feet")) {
+            val item = "minecraft:diamond_" + when (slot) {
+                "head" -> "helmet"
+                "chest" -> "chestplate"
+                "legs" -> "leggings"
+                else -> "boots"
+            }
+            run("item replace entity $playerName armor.$slot with $item")
+            run("item replace entity @e[type=minecraft:husk,limit=1] armor.$slot with $item")
+        }
+        ticks(20)
+
+        val armoured = client { m ->
+            val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
+            val player = m.player!!
+            val basesNow = CrystalAura2Spots.placementBases(target, 4.5f)
+            val raw = basesNow.joinToString(",") { base ->
+                val explosion = base.topCenter
+                val self = player.getDamageFromExplosion(explosion, maxBlastResistance = 9f)
+                val dealt = target.getDamageFromExplosion(explosion, maxBlastResistance = 9f)
+                "$base(self=%.2f,dealt=%.2f)".format(self, dealt)
+            }
+            val scored = basesNow.mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
+            "playerArmor=${player.armorValue} targetArmor=${target.armorValue} " +
+                "bases=${basesNow.size} scored=${scored.size} raw=[$raw] " +
+                "minEnemy=${ModuleCrystalAura2.Advanced.minEnemyDamage.get()} " +
+                "maxSelf=${ModuleCrystalAura2.Advanced.maxSelfDamage.get()} " +
+                "minHealth=${ModuleCrystalAura2.Advanced.minHealth.get()} " +
+                "playerHealth=${player.health}"
+        }
+        println("[CrystalAura2-armoured] $armoured")
+
+        val oldDefaultRejected = client { m ->
+            val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
+            val previous = ModuleCrystalAura2.Advanced.maxSelfDamage.get()
+            try {
+                ModuleCrystalAura2.Advanced.maxSelfDamage.set(2f)
+                CrystalAura2Spots.placementBases(target, 4.5f)
+                    .none { CrystalAura2Spots.scorePlacement(it, target) != null }
+            } finally {
+                ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Balanced)
+            }
+        }
+        check(oldDefaultRejected) {
+            "This scenario does not reproduce the old default's refusal; the probe is not testing the reported bug"
+        }
+        check(client { m ->
+            val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
+            CrystalAura2Spots.placementBases(target, 4.5f)
+                .any { CrystalAura2Spots.scorePlacement(it, target) != null }
+        }) { "The Balanced preset still refuses every safe placement in an armoured close-range fight" }
+
+        val healthBefore = client { m ->
+            (m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity).health
+        }
+        client { ModuleCrystalAura2.enabled = true }
+        var damaged = false
+        var stageSeen: ModuleCrystalAura2.Stage? = null
+        for (tick in 1..PLACE_WAIT_TICKS) {
+            ticks(1)
+            stageSeen = stageSeen ?: client { ModuleCrystalAura2.currentStageForTest() }
+            val health = client { m ->
+                (m.level!!.entitiesForRendering().firstOrNull { it.type == EntityTypes.HUSK } as? LivingEntity)?.health
+            } ?: break
+            if (health < healthBefore) {
+                damaged = true
+                break
+            }
+        }
+        check(damaged) {
+            "An armoured player fighting an armoured target was never acted on " +
+                "(stage: $stageSeen, probe: $armoured)"
         }
         client { ModuleCrystalAura2.enabled = false }
         ticks(3)
