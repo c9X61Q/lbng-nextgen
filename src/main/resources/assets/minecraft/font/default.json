@@ -1,0 +1,31 @@
+{
+    "providers": [
+        {
+            "type": "reference",
+            "id": "minecraft:include/space"
+        },
+        {
+            "type": "ttf",
+            "file": "liquidbounce:jetbrains-mono.ttf",
+            "size": 8.25,
+            "oversample": 3,
+            "shift": [0, 0],
+            "skip": ""
+        },
+        {
+            "type": "ttf",
+            "file": "liquidbounce:noto-sans-sc-medium.ttf",
+            "size": 8.25,
+            "oversample": 3,
+            "shift": [0, 0],
+            "skip": ""
+        },
+        {
+            "type": "reference",
+            "id": "minecraft:include/default",
+            "filter": {
+                "uniform": false
+            }
+        }
+    ]
+}

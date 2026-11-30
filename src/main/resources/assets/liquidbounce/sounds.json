@@ -1,0 +1,11 @@
+{
+  "live2d_motion1": {
+    "category": "neutral",
+    "sounds": [
+      {
+        "name": "liquidbounce:live2d_motion1",
+        "stream": false
+      }
+    ]
+  }
+}
