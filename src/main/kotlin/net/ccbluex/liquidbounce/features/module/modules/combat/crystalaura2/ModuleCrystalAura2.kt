@@ -18,9 +18,6 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2
 
-import net.ccbluex.fastutil.enumSetAllOf
-import net.ccbluex.fastutil.enumSetOf
-import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.config.types.group.ValueGroup
 import net.ccbluex.liquidbounce.config.types.list.Tagged
 import net.ccbluex.liquidbounce.event.events.GameTickEvent
@@ -32,7 +29,6 @@ import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.Chronometer
 import net.ccbluex.liquidbounce.utils.client.FloatValueProvider
 import net.ccbluex.liquidbounce.utils.client.inGame
-import net.ccbluex.liquidbounce.utils.combat.Targets
 import net.ccbluex.liquidbounce.utils.render.placement.PlacementRenderer
 import net.minecraft.core.BlockPos
 
@@ -46,8 +42,8 @@ import net.minecraft.core.BlockPos
  *    action never leaves along an angle the server has not been told about yet.
  * 2. **Input goes through the game's own paths.** Placement uses the same block-use path a right click takes, and
  *    detonation the same attack path a left click takes, so client and server agree about what happened.
- * 3. **The defaults are the product.** A fresh install already works: the main page has six settings, and the numbers
- *    that decide damage and safety live under [Advanced], where the three presets adjust them together.
+ * 3. **Timing stays in the player's hands.** Place and break delays are independent millisecond settings, and enabling
+ *    the module never replaces them with a preset.
  *
  * The work itself lives in [CrystalAura2Planner], one step per tick. This object owns the configuration, the lifecycle
  * and the single piece of state the planner reads back - what the module is doing right now.
@@ -78,22 +74,12 @@ object ModuleCrystalAura2 : ClientModule(
         Rotating,
         Acting,
         Waiting,
-    }
-
-    /** The presets the spec asks for: real differences in behaviour, not just a label. */
-    internal enum class Preset(override val tag: String) : Tagged {
-
-        /** The default: acts on its own, keeps self-damage low, turns silently. */
-        Balanced("Balanced"),
-
-        /** For fights the player would rather not lose: only clear wins, almost no self-damage, slower. */
-        Conservative("Conservative"),
-
-        /** Rushes the damage: accepts more self-damage and acts as fast as the delays allow. */
-        Aggressive("Aggressive"),
-
-        /** A number was changed by hand, so the preset label no longer describes the settings. */
-        Custom("Custom"),
+        NoAnchor,
+        NoGlowstone,
+        NoPearl,
+        NoGuardBlock,
+        NoSword,
+        TimedOut,
     }
 
     internal enum class Rotation(override val tag: String) : Tagged {
@@ -101,10 +87,29 @@ object ModuleCrystalAura2 : ClientModule(
         None("None"),
     }
 
-    // ---- main page ----
+    /**
+     * Joint attacks: two mechanics that only pay off when they are timed together.
+     *
+     * `SwordCrystal` hits with the sword and detonates while the enemy is still rising from the knock-back.
+     * `AnchorPearlCrystal` detonates a respawn anchor, drops into the crater with a pearl, and works that crater with
+     * crystals.
+     */
+    internal enum class ComboMode(override val tag: String) : Tagged {
+        None("None"),
+        SwordCrystal("Sword-Crystal"),
+        AnchorPearlCrystal("Anchor-Pearl-Crystal"),
+    }
 
-    private val preset = enumChoice("Preset", Preset.Balanced).onChanged { applyPreset(it as Preset) }
-    private var applyingPreset = false
+    internal object Combo : ValueGroup("Combo") {
+        val mode = enumChoice("Mode", ComboMode.None)
+        val maxDuration = int("MaxDuration", 500, 100..5000, "ms")
+        val actionDelay = int("ActionDelay", 0, 0..250, "ms")
+        val swordCrystalDelay = int("SwordCrystalDelay", 0, 0..500, "ms")
+        val anchorSettleDelay = int("AnchorSettleDelay", 0, 0..1000, "ms")
+        val retryDelay = int("RetryDelay", 200, 0..2000, "ms")
+    }
+
+    // ---- main page ----
 
     /** How far a crystal is placed or hit from the eye. */
     internal val range = float("Range", 4.5f, 1f..6f, "blocks")
@@ -153,7 +158,7 @@ object ModuleCrystalAura2 : ClientModule(
          * This is the safety ceiling, not the "worth it" test: [minEfficiency] decides that, and it is measured in
          * unmitigated blast damage, so a geared enemy does not make every placement look worthless.
          */
-        val maxSelfDamage = float("MaxSelfDamage", 14f, 0f..20f, "HP").onChanged { advancedEdited() }
+        val maxSelfDamage = float("MaxSelfDamage", 14f, 0f..20f, "HP")
 
         /**
          * How strong the blast has to be where the enemy stands, as a percentage of a point-blank crystal.
@@ -161,60 +166,28 @@ object ModuleCrystalAura2 : ClientModule(
          * This is the reference implementation's `Min efficiency`: unmitigated damage divided by the largest hit a
          * crystal can deal, so 50 means the enemy is close enough to the blast to be worth the crystal.
          */
-        val minEfficiency = int("MinEfficiency", 20, 0..100, "%").onChanged { advancedEdited() }
+        val minEfficiency = int("MinEfficiency", 20, 0..100, "%")
 
         /** Never take an action that would leave the player below this much health. */
-        val minHealth = float("MinHealth", 4f, 0f..20f, "HP").onChanged { advancedEdited() }
+        val minHealth = float("MinHealth", 4f, 0f..20f, "HP")
 
-        /** Millisecond floor between two placements. */
-        val placeDelay = int("PlaceDelay", 50, 0..1000, "ms").onChanged { advancedEdited() }
+        /** Millisecond floor between two placements. Zero allows one placement on the next available tick. */
+        val placeDelay = int("PlaceDelay", 0, 0..1000, "ms")
 
-        /** Millisecond floor between two detonations. */
-        val breakDelay = int("BreakDelay", 50, 0..1000, "ms").onChanged { advancedEdited() }
+        /** Millisecond floor between two detonations. Zero allows one detonation on the next available tick. */
+        val breakDelay = int("BreakDelay", 0, 0..1000, "ms")
 
-        val basePlace = boolean("BasePlace", true).onChanged { advancedEdited() }
+        val basePlace = boolean("BasePlace", true)
         val basePlaceRange = float("BasePlaceRange", 3.5f, 1f..4.5f, "blocks")
-            .onChanged { advancedEdited() }
-        val basePlaceDelay = int("BasePlaceDelay", 100, 0..1000, "ms").onChanged { advancedEdited() }
+        val basePlaceDelay = int("BasePlaceDelay", 100, 0..1000, "ms")
 
         /** Whether the status line is drawn. Turning it off changes nothing but the line. */
         val showStage = boolean("ShowStage", false)
 
-        /** Sets the numbers a preset stands for. */
-        fun apply(preset: Preset) {
-            when (preset) {
-                Preset.Conservative -> {
-                    maxSelfDamage.set(8f)
-                    minHealth.set(8f)
-                    minEfficiency.set(35)
-                    placeDelay.set(150)
-                    breakDelay.set(150)
-                    basePlaceDelay.set(200)
-                }
-
-                Preset.Aggressive -> {
-                    maxSelfDamage.set(19f)
-                    minHealth.set(2f)
-                    minEfficiency.set(10)
-                    placeDelay.set(0)
-                    breakDelay.set(0)
-                    basePlaceDelay.set(50)
-                }
-
-                else -> {
-                    maxSelfDamage.set(14f)
-                    minHealth.set(4f)
-                    minEfficiency.set(20)
-                    placeDelay.set(50)
-                    breakDelay.set(50)
-                    basePlaceDelay.set(100)
-                }
-            }
-        }
     }
 
     init {
-        treeAll(Advanced)
+        treeAll(Advanced, Combo)
     }
 
     // ---- state ----
@@ -242,7 +215,6 @@ object ModuleCrystalAura2 : ClientModule(
 
     override fun onEnabled() {
         reset()
-        applyPreset(preset.get())
     }
 
     override fun onDisabled() = reset()
@@ -255,24 +227,11 @@ object ModuleCrystalAura2 : ClientModule(
      */
     internal fun reset() {
         stage = Stage.Idle
+        CrystalAura2Combos.reset()
         placeClock.reset()
         breakClock.reset()
         basePlaceClock.reset()
         clearTarget()
-    }
-
-    private fun applyPreset(value: Preset) {
-        if (value == Preset.Custom) return
-        applyingPreset = true
-        try {
-            Advanced.apply(value)
-        } finally {
-            applyingPreset = false
-        }
-    }
-
-    private fun advancedEdited() {
-        if (!applyingPreset && !ConfigSystem.isDeserializing) preset.set(Preset.Custom)
     }
 
     internal fun showTarget(pos: BlockPos) {
@@ -292,11 +251,15 @@ object ModuleCrystalAura2 : ClientModule(
     // ---- read by the planner ----
 
     internal fun silentRotation() = rotationMode.get() == Rotation.Silent
+    internal fun comboMode() = Combo.mode.get()
     internal fun placeReady() = placeClock.hasAtLeastElapsed(Advanced.placeDelay.get().toLong())
     internal fun breakReady() = breakClock.hasAtLeastElapsed(Advanced.breakDelay.get().toLong())
     internal fun basePlaceReady() = basePlaceClock.hasAtLeastElapsed(Advanced.basePlaceDelay.get().toLong())
     internal fun markPlaced() = placeClock.reset()
-    internal fun markBroke() = breakClock.reset()
+    internal fun markBroke() {
+        breakClock.reset()
+        CrystalAura2Combos.onCrystalBroke()
+    }
     internal fun markBasePlaced() = basePlaceClock.reset()
 
     override val tag: String?
@@ -304,12 +267,5 @@ object ModuleCrystalAura2 : ClientModule(
 
     /** Test hook: the stage the module reports right now. */
     internal fun currentStageForTest(): Stage = stage
-
-    /** Test hook: selects a preset the way the settings page would. */
-    internal fun setPresetForTest(value: Preset) {
-        preset.set(value)
-    }
-
-    internal fun currentPresetForTest(): Preset = preset.get()
 
 }

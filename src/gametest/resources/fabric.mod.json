@@ -21,6 +21,7 @@
       "net.ccbluex.liquidbounce.gametest.KillAuraGameTest",
       "net.ccbluex.liquidbounce.gametest.EspGlowGameTest",
       "net.ccbluex.liquidbounce.gametest.CrystalAura2GameTest",
+      "net.ccbluex.liquidbounce.gametest.CrystalAura2ComboGameTest",
       "net.ccbluex.liquidbounce.gametest.RenderModulesGameTest",
       "net.ccbluex.liquidbounce.gametest.DeskPetGameTest",
       "net.ccbluex.liquidbounce.gametest.DeskPetModelGameTest",

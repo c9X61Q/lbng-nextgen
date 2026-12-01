@@ -30,12 +30,14 @@ import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.combat.shouldBeAttacked
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.client.player.RemotePlayer
 import net.minecraft.world.level.ServerExplosion
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.RespawnAnchorBlock
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -82,59 +84,43 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         check(client { ModuleCrystalAura2.breakEnabled.get() }) { "CrystalAura2 does not detonate by default" }
         check(client { ModuleCrystalAura2.autoSwitch.get() }) { "CrystalAura2 does not switch silently by default" }
         check(client { ModuleCrystalAura2.silentRotation() }) { "CrystalAura2 does not turn silently by default" }
+        check(client { m ->
+            val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
+            target.hurtTime = 10
+            ModuleCrystalAura2.targetTracker.validate(target)
+        }) { "A target disappeared from the aura for ten ticks after taking a crystal hit" }
 
-        // ---- the presets are real ----
-        // Switching a preset has to change the numbers the module acts on, and the three have to differ from each
-        // other. A preset that only relabels itself is exactly the failure the spec calls out.
-        fun presetDefaults(): Triple<Float, Float, Int> = client {
-            Triple(
-                ModuleCrystalAura2.Advanced.maxSelfDamage.get(),
-                ModuleCrystalAura2.Advanced.minEfficiency.get().toFloat(),
-                ModuleCrystalAura2.Advanced.placeDelay.get(),
-            )
-        }
+        check(client {
+            ModuleCrystalAura2.Advanced.placeDelay.get() == 0 &&
+                ModuleCrystalAura2.Advanced.breakDelay.get() == 0
+        }) { "The default crystal timing has a built-in startup delay" }
 
-        val balanced = presetDefaults()
-        client { ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Conservative) }
-        ticks(2)
-        val conservative = presetDefaults()
-        check(conservative != balanced) { "The Conservative preset changed nothing ($balanced -> $conservative)" }
-        check(conservative.first < balanced.first) {
-            "Conservative allows more self-damage than Balanced (${conservative.first} vs ${balanced.first})"
-        }
-        client { ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Aggressive) }
-        ticks(2)
-        val aggressive = presetDefaults()
-        check(aggressive != conservative) { "The Aggressive preset changed nothing ($conservative -> $aggressive)" }
-        check(aggressive.first > balanced.first) {
-            "Aggressive allows less self-damage than Balanced (${aggressive.first} vs ${balanced.first})"
-        }
-        // Back to the default profile before the fight, so the run tests the default behaviour.
-        client { ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Balanced) }
-        ticks(2)
         client {
-            ModuleCrystalAura2.Advanced.maxSelfDamage.set(
-                ModuleCrystalAura2.Advanced.maxSelfDamage.get() + 0.25f,
-            )
+            ModuleCrystalAura2.Advanced.placeDelay.set(725)
+            ModuleCrystalAura2.Advanced.breakDelay.set(625)
+            ModuleCrystalAura2.enabled = true
+            ModuleCrystalAura2.enabled = false
+            ModuleCrystalAura2.enabled = true
+            ModuleCrystalAura2.enabled = false
         }
-        check(client { ModuleCrystalAura2.currentPresetForTest() == ModuleCrystalAura2.Preset.Custom }) {
-            "Editing an advanced value did not select the Custom preset"
-        }
-        client { ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Balanced) }
-        ticks(2)
-        check(client { ModuleCrystalAura2.currentPresetForTest() == ModuleCrystalAura2.Preset.Balanced }) {
-            "Applying a preset was misreported as a manual Custom edit"
-        }
-        val savedPreset = client { ConfigSystem.serializeValueGroup(ModuleCrystalAura2) }
+        check(client {
+            ModuleCrystalAura2.Advanced.placeDelay.get() == 725 &&
+                ModuleCrystalAura2.Advanced.breakDelay.get() == 625
+        }) { "Re-enabling the module overwrote the player's crystal timing" }
+
+        val savedTiming = client { ConfigSystem.serializeValueGroup(ModuleCrystalAura2) }
         client {
-            ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Aggressive)
-            ConfigSystem.deserializeValueGroup(ModuleCrystalAura2, savedPreset)
+            ModuleCrystalAura2.Advanced.placeDelay.set(0)
+            ModuleCrystalAura2.Advanced.breakDelay.set(0)
+            ConfigSystem.deserializeValueGroup(ModuleCrystalAura2, savedTiming)
         }
-        check(client { ModuleCrystalAura2.currentPresetForTest() == ModuleCrystalAura2.Preset.Balanced }) {
-            "Loading a saved preset was misreported as a manual Custom edit"
-        }
-        check(client { ModuleCrystalAura2.Advanced.maxSelfDamage.get() == balanced.first }) {
-            "The config round-trip did not restore the preset's values"
+        check(client {
+            ModuleCrystalAura2.Advanced.placeDelay.get() == 725 &&
+                ModuleCrystalAura2.Advanced.breakDelay.get() == 625
+        }) { "The config round-trip did not preserve custom crystal timing" }
+        client {
+            ModuleCrystalAura2.Advanced.placeDelay.set(0)
+            ModuleCrystalAura2.Advanced.breakDelay.set(0)
         }
 
         // ---- placement rules agree with the game ----
@@ -188,7 +174,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
                 CrystalAura2Spots.scorePlacement(pedestal, target) == null
             } finally {
                 player.health = oldHealth
-                ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Balanced)
+                ModuleCrystalAura2.Advanced.minHealth.set(4f)
             }
         }) { "A placement that would leave the player below MinHealth was accepted" }
 
@@ -556,7 +542,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
                 CrystalAura2Spots.placementBases(target, 4.5f)
                     .none { CrystalAura2Spots.scorePlacement(it, target) != null }
             } finally {
-                ModuleCrystalAura2.setPresetForTest(ModuleCrystalAura2.Preset.Balanced)
+                ModuleCrystalAura2.Advanced.maxSelfDamage.set(previous)
             }
         }
         check(oldDefaultRejected) {
@@ -566,7 +552,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
             CrystalAura2Spots.placementBases(target, 4.5f)
                 .any { CrystalAura2Spots.scorePlacement(it, target) != null }
-        }) { "The Balanced preset still refuses every safe placement in an armoured close-range fight" }
+        }) { "The default safety settings still refuse every safe placement in an armoured close-range fight" }
 
         val healthBefore = client { m ->
             (m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity).health
@@ -592,5 +578,6 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         client { ModuleCrystalAura2.enabled = false }
         ticks(3)
     }
+
 
 })

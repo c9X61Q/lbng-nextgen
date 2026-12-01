@@ -18,19 +18,53 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2
 
+import net.ccbluex.liquidbounce.event.EventListener
 import net.ccbluex.liquidbounce.features.module.MinecraftShortcuts
-import net.ccbluex.liquidbounce.utils.entity.getDamageFromExplosion
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura.SwitchMode
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2.Stage
+import net.ccbluex.liquidbounce.utils.aiming.RotationManager
+import net.ccbluex.liquidbounce.utils.aiming.RotationTarget
+import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
+import net.ccbluex.liquidbounce.utils.aiming.features.MovementCorrection
+import net.ccbluex.liquidbounce.utils.block.SwingMode
+import net.ccbluex.liquidbounce.utils.block.canStandOn
 import net.ccbluex.liquidbounce.utils.block.getSortedSphere
 import net.ccbluex.liquidbounce.utils.block.isUnobstructed
 import net.ccbluex.liquidbounce.utils.block.stateOrEmpty
+import net.ccbluex.liquidbounce.utils.block.targetfinding.BlockOffsetOptions
+import net.ccbluex.liquidbounce.utils.block.targetfinding.BlockPlacementTargetFindingOptions
+import net.ccbluex.liquidbounce.utils.block.targetfinding.ClickableCenterTargetPositionFactory
+import net.ccbluex.liquidbounce.utils.block.targetfinding.FaceHandlingOptions
+import net.ccbluex.liquidbounce.utils.block.targetfinding.PlayerLocationOnPlacement
+import net.ccbluex.liquidbounce.utils.block.targetfinding.findBestBlockPlacementTarget
+import net.ccbluex.liquidbounce.utils.block.targetfinding.verifyClick
+import net.ccbluex.liquidbounce.utils.client.SilentHotbar
+import net.ccbluex.liquidbounce.utils.entity.getDamageFromExplosion
+import net.ccbluex.liquidbounce.utils.entity.interactBlock
+import net.ccbluex.liquidbounce.utils.inventory.HotbarItemSlot
+import net.ccbluex.liquidbounce.utils.inventory.Slots
+import net.ccbluex.liquidbounce.utils.inventory.findClosestSlot
+import net.ccbluex.liquidbounce.utils.kotlin.Priority
+import net.ccbluex.liquidbounce.utils.math.center
 import net.ccbluex.liquidbounce.utils.math.topCenter
+import net.ccbluex.liquidbounce.utils.network.clickBlockWithSlot
+import net.ccbluex.liquidbounce.utils.raytracing.raytraceBlock
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.Items
 import net.minecraft.world.level.ServerExplosion
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.RespawnAnchorBlock
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -218,6 +252,183 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         return healthAfter >= ModuleCrystalAura2.Advanced.minHealth.get()
     }
 
+    // ---- respawn anchor support ----
+
+    /** The nearest respawn anchor in reach, charged or not: charging is the combo's own first step. */
+    fun nearestAnchor(eye: Vec3, radius: Float): BlockPos? {
+        val centre = player.blockPosition()
+        return centre.getSortedSphere(radius).firstOrNull { pos ->
+            pos.stateOrEmpty.block == Blocks.RESPAWN_ANCHOR &&
+                eye.distanceToSqr(pos.topCenter) <= radius * radius
+        }
+    }
+
+    fun placeNewAnchor(target: LivingEntity, requester: EventListener): BlockPos? {
+        val slot = Slots.OffhandWithHotbar.findClosestSlot(Items.RESPAWN_ANCHOR) ?: return null
+        val spot = searchPositions(target, ModuleCrystalAura2.range.get()).firstOrNull { pos ->
+            pos.stateOrEmpty.canBeReplaced() && pos.below().canStandOn() && pos.isUnobstructed() &&
+                target.distanceToSqr(pos.topCenter) <= ANCHOR_TARGET_RANGE_SQR &&
+                guardSpot(pos) != null && safeAnchor(pos)
+        } ?: return null
+        return spot.takeIf { placeBlockAt(it, slot, requester) }
+    }
+
+    fun placeAnchorAt(anchor: BlockPos, requester: EventListener): Boolean {
+        val slot = Slots.OffhandWithHotbar.findClosestSlot(Items.RESPAWN_ANCHOR) ?: return false
+        return placeBlockAt(anchor, slot, requester)
+    }
+
+    private fun safeAnchor(anchor: BlockPos): Boolean {
+        val self = player.getDamageFromExplosion(
+            anchor.topCenter,
+            power = 5f,
+            include = guardPos(anchor),
+            maxBlastResistance = TERRAIN_BLAST_RESISTANCE,
+        )
+        return safe(self)
+    }
+
+    fun chargeAnchor(anchor: BlockPos, requester: EventListener): Boolean {
+        val state = anchor.stateOrEmpty
+        if (state.block != Blocks.RESPAWN_ANCHOR) return false
+        if (state.getValue(RespawnAnchorBlock.CHARGE) >= 4) return true
+        val slot = Slots.OffhandWithHotbar.findClosestSlot(Items.GLOWSTONE) ?: return false
+        val (hit, rotation) = anchorInteraction(anchor, state) ?: return false
+        requestTurn(requester, rotation)
+        if (RotationManager.serverRotation.directionAngleTo(rotation) > 1.0f) return true
+        with(requester) {
+            SilentHotbar.selectSlotSilently(this, slot, 2)
+            interactBlock(hit, slot.useHand, SwingMode.DO_NOT_HIDE)
+        }
+        return true
+    }
+
+    fun detonateAnchor(anchor: BlockPos, requester: EventListener): Boolean {
+        val state = anchor.stateOrEmpty
+        if (state.block != Blocks.RESPAWN_ANCHOR || state.getValue(RespawnAnchorBlock.CHARGE) <= 0) return false
+        if (!guardPlaced(anchor)) return false
+        val slot = Slots.Hotbar.findClosestSlot { it.isEmpty || it.item != Items.GLOWSTONE } ?: return false
+        val aimed = anchorInteraction(anchor, state) ?: return false
+        val (hit, rotation) = aimed
+        requestTurn(requester, rotation)
+        if (RotationManager.serverRotation.directionAngleTo(rotation) > 1.0f) return true
+        with(requester) {
+            SilentHotbar.selectSlotSilently(this, slot, 2)
+            interactBlock(hit, InteractionHand.MAIN_HAND, SwingMode.DO_NOT_HIDE)
+        }
+        return true
+    }
+
+    private fun anchorInteraction(anchor: BlockPos, state: BlockState) =
+        anchorAimPoints(anchor).firstNotNullOfOrNull { point ->
+            val rotation = Rotation.lookingAt(point, player.eyePosition)
+            val hit = raytraceBlock(
+                ModuleCrystalAura2.range.get().toDouble(),
+                rotation,
+                anchor,
+                state,
+            ) ?: return@firstNotNullOfOrNull null
+            if (hit.type == HitResult.Type.BLOCK && hit.blockPos == anchor) {
+                hit to rotation
+            } else {
+                null
+            }
+        }
+
+    private fun anchorAimPoints(anchor: BlockPos): List<Vec3> {
+        val points = ArrayList<Vec3>(13)
+        for (x in doubleArrayOf(0.2, 0.5, 0.8)) {
+            for (z in doubleArrayOf(0.2, 0.5, 0.8)) {
+                points += Vec3(anchor.x + x, anchor.y + 1.0, anchor.z + z)
+            }
+        }
+        for (direction in Direction.entries.filter { it.axis.isHorizontal }) {
+            points += Vec3(
+                anchor.x + 0.5 + direction.stepX * 0.51,
+                anchor.y + 0.5,
+                anchor.z + 0.5 + direction.stepZ * 0.51,
+            )
+        }
+        return points
+    }
+
+    fun guardDirection(anchor: BlockPos, playerPosition: Vec3): Direction {
+        val dx = playerPosition.x - (anchor.x + 0.5)
+        val dz = playerPosition.z - (anchor.z + 0.5)
+        return if (abs(dx) >= abs(dz)) {
+            if (dx >= 0.0) Direction.EAST else Direction.WEST
+        } else {
+            if (dz >= 0.0) Direction.SOUTH else Direction.NORTH
+        }
+    }
+
+    fun guardPos(anchor: BlockPos, playerPosition: Vec3 = player.position()): BlockPos =
+        anchor.relative(guardDirection(anchor, playerPosition))
+
+    fun guardPlaced(anchor: BlockPos): Boolean = !guardPos(anchor).stateOrEmpty.isAir
+
+    fun guardPlacedAt(guard: BlockPos): Boolean = !guard.stateOrEmpty.isAir
+
+    fun placeGuard(anchor: BlockPos, requester: EventListener, guard: BlockPos = guardPos(anchor)): Boolean {
+        val slot = Slots.OffhandWithHotbar.findClosestSlot(PLACEABLE_GUARD_BLOCKS) ?: return false
+        if (!guard.stateOrEmpty.canBeReplaced() || !guard.isUnobstructed()) return false
+        return placeBlockAt(guard, slot, requester)
+    }
+
+    private fun placeBlockAt(pos: BlockPos, slot: HotbarItemSlot, requester: EventListener): Boolean {
+        if (!pos.stateOrEmpty.canBeReplaced() || !pos.isUnobstructed()) return false
+        val options = BlockPlacementTargetFindingOptions(
+            BlockOffsetOptions.Default,
+            FaceHandlingOptions(ClickableCenterTargetPositionFactory),
+            slot.itemStack,
+            PlayerLocationOnPlacement(),
+            ModuleCrystalAura2.range.get().toDouble(),
+        )
+        val placement = findBestBlockPlacementTarget(pos, options) ?: return false
+        requestTurn(requester, placement.rotation)
+        if (RotationManager.serverRotation.directionAngleTo(placement.rotation) > 1.0f) return true
+        val hit = placement.verifyClick(RotationManager.serverRotation, ModuleCrystalAura2.range.get().toDouble())
+            ?: return false
+        with(requester) {
+            player.clickBlockWithSlot(hit, slot.inventorySlot, SwingMode.DO_NOT_HIDE, SwitchMode.SILENT, true)
+        }
+        return true
+    }
+
+    private fun guardSpot(anchor: BlockPos): BlockPos? =
+        guardPos(anchor).takeIf { it.stateOrEmpty.canBeReplaced() && world.isEmptyBlock(it) && it.isUnobstructed() }
+
+    private fun requestTurn(requester: EventListener, rotation: Rotation) {
+        RotationManager.setRotationTarget(
+            RotationTarget(rotation, processors = emptyList(), movementCorrection = MovementCorrection.SILENT),
+            Priority.IMPORTANT_FOR_USAGE_2,
+            requester,
+        )
+    }
+
+    /** Blocks the guard may be made of: the first one the player carries. */
+    private val PLACEABLE_GUARD_BLOCKS: List<Item> = listOf(
+        Items.OBSIDIAN, Items.COBBLESTONE, Items.STONE, Items.DIRT,
+    )
+
+    /**
+     * The lowest block of the crater an anchor at [anchor] leaves behind,
+     * or `null` when there is nothing to stand on.
+     */
+    fun craterFloor(anchor: BlockPos): BlockPos? {
+        val below = anchor.below()
+        return generateSequence(below) { it.below() }
+            .take(MAX_CRATER_DEPTH)
+            .firstOrNull { !it.stateOrEmpty.isAir }
+    }
+
+    /** Whether the player is standing in the crater whose floor is [floor]. */
+    fun isInCrater(floor: BlockPos): Boolean {
+        val feet = player.blockPosition()
+        return feet.y <= floor.y + 1 && feet.y >= floor.y - 1 &&
+            kotlin.math.abs(feet.x - floor.x) <= 1 && kotlin.math.abs(feet.z - floor.z) <= 1
+    }
+
     /**
      * Blocks resist explosions up to this much before they stop the blast entirely.
      *
@@ -231,6 +442,8 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
     private const val DAMAGE_SCALE = 8.0
     private const val MAX_RAW_DAMAGE = DAMAGE_SCALE * CRYSTAL_DIAMETER + 1.0
 
+    private const val ANCHOR_TARGET_RANGE_SQR = 100.0
+    private const val MAX_CRATER_DEPTH = 8
     private const val MAX_SCORED_BASES = 64
     private const val MAX_BASE_CANDIDATES = 32
 

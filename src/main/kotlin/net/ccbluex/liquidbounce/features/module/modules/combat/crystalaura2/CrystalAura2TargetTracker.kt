@@ -40,14 +40,8 @@ internal class CrystalAura2TargetTracker(rangeValue: RangedValueProvider) :
 
     internal val monsters = boolean("Monsters", true)
 
-    /**
-     * How recently an enemy may have been hit and still be picked, in ticks.
-     *
-     * The shared selector defaults to 10, which keeps an enemy out of the list for half a second every time anything
-     * touches it - for the module whose whole job is hitting an enemy with crystals, that reads as the aura stalling.
-     * Crystal placement and detonation have their own delays, so the tracker does not add another one.
-     */
-    override val hurtTime by int("HurtTime", 0, 0..10)
+    /** Keep targets selectable throughout the vanilla ten-tick hurt animation; blast timing has its own delay. */
+    override val hurtTime by int("HurtTime", 10, 0..10)
 
     override fun enemyConfiguration(): Set<Targets> {
         val selected = enumSetOf<Targets>()

@@ -99,11 +99,16 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
             ModuleCrystalAura2.clearTarget()
             return Stage.NoTarget
         }
+        val mode = ModuleCrystalAura2.comboMode()
+        if (mode != ModuleCrystalAura2.ComboMode.None) {
+            CrystalAura2Combos.tick(target, mode)?.let { return it }
+        }
         if (!ModuleCrystalAura2.placeReady() && !ModuleCrystalAura2.breakReady() &&
             !ModuleCrystalAura2.basePlaceReady()
         ) {
             return Stage.Waiting
         }
+
         reason = Stage.Searching
         val step = plan(target)
         if (step == null) {
