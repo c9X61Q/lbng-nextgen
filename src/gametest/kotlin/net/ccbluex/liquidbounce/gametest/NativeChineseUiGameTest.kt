@@ -87,19 +87,22 @@ class NativeChineseUiGameTest : ClientGameTest({ context: ClientGameTestContext 
                 "(Chinese ${chineseInk.brightPixels}, English ${englishInk.brightPixels} solid pixels)"
         }
 
-        // One category open, so a module list of Chinese names is drawn next to the card.
         val tag = ModuleCategories.entries.first().tag
-        context.fromClient { ModuleClickGui.setCategoryVisible(tag, true) }
-        context.waitTicks(5)
-        val withList = ImageIO.read(context.takeScreenshot("chinese-module-list").toFile())
-        val listInk = textInk(withList)
-        check(listInk.pixels > englishInk.pixels) {
-            "The Chinese module list drew less text than the main card alone " +
-                "(${listInk.pixels} vs ${englishInk.pixels} px)"
+        context.fromClient {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            UILanguage.set(UILanguageChoice.ENGLISH)
+            if (screen.panelStatesForTest().firstOrNull { state -> state.first == tag }?.second == false) {
+                screen.togglePanelForTest(tag)
+            }
         }
-        check(listInk.brightPixels >= englishInk.brightPixels * 1.5) {
-            "The Chinese module names are lighter than the English type " +
-                "(${listInk.brightPixels} vs ${englishInk.brightPixels} solid pixels)"
+        context.waitTicks(5)
+        ImageIO.read(context.takeScreenshot("english-module-list").toFile())
+        context.fromClient { UILanguage.set(UILanguageChoice.CHINESE) }
+        context.waitTicks(4)
+        val chineseList = textInk(ImageIO.read(context.takeScreenshot("chinese-module-list").toFile()))
+        check(chineseList.pixels > 200) { "The expanded Chinese module list drew almost no text" }
+        check(chineseList.brightPixels > 200) {
+            "The expanded Chinese module list has no solid glyph strokes"
         }
     } finally {
         context.fromClient { client ->

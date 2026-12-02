@@ -41,7 +41,7 @@ object NativeWorldInputPassthrough {
     fun isActive(): Boolean {
         val screen = mc.gui.screen()
         if (mc.player == null || mc.level == null) return false
-        return screen is NativeClickGuiScreen && screen.isWorldMode && !screen.capturesKeyboard
+        return screen is SimpleClickGuiScreen && screen.isWorldMode && !screen.capturesKeyboard
     }
 
     /**
@@ -55,7 +55,7 @@ object NativeWorldInputPassthrough {
     @JvmStatic
     fun ownsMouse(): Boolean {
         if (!isActive()) return false
-        val screen = mc.gui.screen() as NativeClickGuiScreen
+        val screen = mc.gui.screen() as SimpleClickGuiScreen
         return screen.isPointerEngaged()
     }
 
@@ -68,7 +68,7 @@ object NativeWorldInputPassthrough {
      */
     @JvmStatic
     fun releasesToWorld(): Boolean {
-        val screen = mc.gui.screen() as? NativeClickGuiScreen ?: return false
+        val screen = mc.gui.screen() as? SimpleClickGuiScreen ?: return false
         // The screen can outlive the player while a world unloads; vanilla's own checks assume a live player once the
         // screen check answers "no screen", so stay out of the way until there is one.
         if (mc.player == null || mc.level == null) return false

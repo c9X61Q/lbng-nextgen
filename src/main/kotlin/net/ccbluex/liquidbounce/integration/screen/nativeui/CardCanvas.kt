@@ -26,16 +26,18 @@ import net.ccbluex.liquidbounce.render.addVertex
 import net.ccbluex.liquidbounce.render.copyPosePooled
 import net.ccbluex.liquidbounce.render.drawCustomMesh
 import net.ccbluex.liquidbounce.render.drawCustomMeshTextured
-import net.ccbluex.liquidbounce.render.drawLines
+import net.ccbluex.liquidbounce.render.drawTriangle
 import net.ccbluex.liquidbounce.render.drawQuad
 import net.ccbluex.liquidbounce.render.drawRoundedRect
 import net.ccbluex.liquidbounce.render.engine.GlassBackdrop
 import net.ccbluex.liquidbounce.render.engine.font.WorldTextClip
 import net.ccbluex.liquidbounce.render.gui.element.GlassGuiElementRenderState
+import net.ccbluex.liquidbounce.render.gui.element.TexQuadGuiElementRenderState
 import net.ccbluex.liquidbounce.render.withPush
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.getBounds
 import net.ccbluex.liquidbounce.render.transformMaxBounds
+import net.ccbluex.liquidbounce.utils.render.textureSetup
 import net.ccbluex.liquidbounce.utils.text.asPlainText
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.renderer.texture.AbstractTexture
@@ -230,17 +232,25 @@ internal class GuiCardCanvas(
 
     override fun polyline(points: FloatArray, color: Color4b) {
         if (points.size < 4 || color.isTransparent) return
-        var minX = Float.MAX_VALUE
-        var minY = Float.MAX_VALUE
-        var maxX = -Float.MAX_VALUE
-        var maxY = -Float.MAX_VALUE
-        for (index in points.indices step 2) {
-            minX = min(minX, points[index])
-            maxX = max(maxX, points[index])
-            minY = min(minY, points[index + 1])
-            maxY = max(maxY, points[index + 1])
+        var index = 0
+        while (index + 3 < points.size) {
+            val x0 = points[index]
+            val y0 = points[index + 1]
+            val x1 = points[index + 2]
+            val y1 = points[index + 3]
+            val dx = x1 - x0
+            val dy = y1 - y0
+            val length = sqrt(dx * dx + dy * dy)
+            if (length > 0.0001f) {
+                val nx = -dy / length * 0.55f
+                val ny = dx / length * 0.55f
+                graphics.drawTriangle(x0 + nx, y0 + ny, x1 + nx, y1 + ny,
+                    x1 - nx, y1 - ny, fillColor = color, cull = false)
+                graphics.drawTriangle(x0 + nx, y0 + ny, x1 - nx, y1 - ny,
+                    x0 - nx, y0 - ny, fillColor = color, cull = false)
+            }
+            index += 2
         }
-        graphics.drawLines(points, color.argb, graphics.getBounds(minX - 1f, minY - 1f, maxX + 1f, maxY + 1f))
     }
 
     override fun image(
@@ -251,11 +261,10 @@ internal class GuiCardCanvas(
         bottom: Float,
         tint: Color4b,
     ) {
-        val view = texture.textureView ?: return
         val source = texture.texture ?: return
         val sourceWidth = source.getWidth(0).toFloat()
         val sourceHeight = source.getHeight(0).toFloat()
-        if (sourceWidth <= 0f || sourceHeight <= 0f) return
+        if (sourceWidth <= 0f || sourceHeight <= 0f || tint.isTransparent) return
 
         val width = right - left
         val height = bottom - top
@@ -269,10 +278,14 @@ internal class GuiCardCanvas(
         val u0 = (1f - uSpan) / 2f
         val v0 = (1f - vSpan) / 2f
 
-        graphics.blit(
-            view, texture.sampler,
-            left.toInt(), top.toInt(), right.toInt(), bottom.toInt(),
-            u0, u0 + uSpan, v0, v0 + vSpan,
+        graphics.guiRenderState.addGuiElement(
+            TexQuadGuiElementRenderState(
+                left, top, right, bottom,
+                u0, v0, u0 + uSpan, v0 + vSpan, tint.argb,
+                ClientRenderPipelines.GUI.SmoothTexture, texture.textureSetup,
+                graphics.copyPosePooled(), graphics.scissorStack.peek(),
+                graphics.getBounds(left, top, right, bottom),
+            ),
         )
     }
 

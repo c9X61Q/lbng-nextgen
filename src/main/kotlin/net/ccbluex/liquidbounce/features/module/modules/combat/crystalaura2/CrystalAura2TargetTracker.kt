@@ -40,9 +40,6 @@ internal class CrystalAura2TargetTracker(rangeValue: RangedValueProvider) :
 
     internal val monsters = boolean("Monsters", true)
 
-    /** Keep targets selectable throughout the vanilla ten-tick hurt animation; blast timing has its own delay. */
-    override val hurtTime by int("HurtTime", 10, 0..10)
-
     override fun enemyConfiguration(): Set<Targets> {
         val selected = enumSetOf<Targets>()
         if (players.get()) selected += Targets.PLAYERS

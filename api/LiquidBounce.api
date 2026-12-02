@@ -990,9 +990,13 @@ public final class net/ccbluex/liquidbounce/features/module/modules/render/Modul
 	public final fun invalidate ()V
 	public final fun isCategoryVisible (Ljava/lang/String;)Z
 	public final fun isInSearchBar ()Z
+	public final fun isModuleExpanded (Ljava/lang/String;)Z
+	public final fun isPanelExpanded (Ljava/lang/String;)Z
 	public fun onEnabled ()V
 	public final fun setCardOffset (Ljava/lang/String;FF)V
 	public final fun setCategoryVisible (Ljava/lang/String;Z)V
+	public final fun setModuleExpanded (Ljava/lang/String;Z)V
+	public final fun setPanelExpanded (Ljava/lang/String;Z)V
 	public final fun sync ()V
 }
 

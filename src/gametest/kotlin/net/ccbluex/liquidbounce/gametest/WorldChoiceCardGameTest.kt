@@ -24,12 +24,10 @@ import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenPress`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenRelease`
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ModuleScaffold
-import net.ccbluex.liquidbounce.integration.screen.nativeui.CardLayout
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldClickGuiGameTestHook
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldClickGuiSession
 import net.ccbluex.liquidbounce.integration.screen.nativeui.choiceOptions
-import net.ccbluex.liquidbounce.integration.screen.nativeui.flattenValueRows
 import net.ccbluex.liquidbounce.integration.screen.nativeui.formatValueShort
 import net.ccbluex.liquidbounce.integration.screen.nativeui.selectedChoice
 import net.ccbluex.liquidbounce.integration.screen.nativeui.settingsTagOf
@@ -68,14 +66,14 @@ class WorldChoiceCardGameTest : SingleplayerGameTest({
     client { (it.gui.screen() as NativeClickGuiScreen).setCategoryVisible(settingsTag, true) }
     ticks(2)
 
-    // Press the Technique row: a choice card must appear beside the settings card.
-    val rows = client { flattenValueRows(ModuleScaffold) }
-    val techniqueIndex = rows.indexOfFirst { it === technique }
-    check(techniqueIndex >= 0) { "Technique is not among the settings rows" }
-    val techniqueY = CardLayout.VIEWPORT_TOP + techniqueIndex * CardLayout.SETTING_ROW_HEIGHT +
-        CardLayout.SETTING_ROW_HEIGHT / 2f
+    ticks(3)
+    val techniquePoint = client {
+        val rect = (it.gui.screen() as NativeClickGuiScreen).worldValueRectForTest(settingsTag, "Technique")
+            ?: error("Technique has no painted hit region")
+        30f to (rect[1] + rect[3]) / 2f
+    }
 
-    client { session().aimOverride = settingsTag to (30f to techniqueY) }
+    client { session().aimOverride = settingsTag to techniquePoint }
     ticks(2)
     client {
         val s = it.gui.screen() as NativeClickGuiScreen
@@ -94,8 +92,7 @@ class WorldChoiceCardGameTest : SingleplayerGameTest({
 
     // Pick LegitLike from the list; the value changes and the card closes.
     val optionIndex = options.indexOf("LegitLike")
-    val optionY = CardLayout.VIEWPORT_TOP + optionIndex * CardLayout.SETTING_ROW_HEIGHT +
-        CardLayout.SETTING_ROW_HEIGHT / 2f
+    val optionY = 46f + optionIndex * 25f + 5f
     client { session().aimOverride = choiceTag!! to (30f to optionY) }
     ticks(2)
     client {

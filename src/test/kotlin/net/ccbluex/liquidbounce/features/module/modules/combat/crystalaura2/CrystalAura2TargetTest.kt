@@ -43,6 +43,13 @@ class CrystalAura2TargetTest {
     private fun tracker() = CrystalAura2TargetTracker(FloatValueProvider("Range", 8f, 3f..16f))
 
     @Test
+    fun `target tracker exposes one hurt time setting`() {
+        val tracker = tracker()
+
+        assertEquals(1, tracker.inner.count { it.name == "HurtTime" })
+    }
+
+    @Test
     fun `both switches are on by default`() {
         val tracker = tracker()
         assertTrue(tracker.players.get(), "Players should be targetable by default")

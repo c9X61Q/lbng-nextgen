@@ -18,6 +18,7 @@
  */
 package net.ccbluex.liquidbounce.features.hud
 
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleUiTheme
 import net.ccbluex.liquidbounce.render.ClientRenderPipelines
 import net.ccbluex.liquidbounce.render.FontManager
 import net.ccbluex.liquidbounce.render.copyPosePooled
@@ -48,24 +49,22 @@ internal class HudPaint(
 
     private val font = FontManager.FONT_RENDERER
 
-    /** Renderer scale that lands one line on [lineHeight]; the HUD's type is this much smaller than vanilla's. */
-    private val drawScale: Float get() = font.scaleToVanillaFont * scale * TYPE_SCALE
+    /** Fourteen theme pixels at the native HUD's 1.5x size map to 10.5 GUI units. */
+    private val drawScale: Float get() = font.scaleToVanillaFont * scale * (14f / 12f)
 
     /** Width of the window in GUI units; the HUD lays itself out against the same edge the vanilla HUD uses. */
     val screenWidth: Float get() = mc.window.guiScaledWidth.toFloat()
     val screenHeight: Float get() = mc.window.guiScaledHeight.toFloat()
 
-    /**
-     * Height of one line of type, in GUI units.
-     *
-     * The renderer draws at `scaleToVanillaFont * scale * TYPE_SCALE`, which normalises the face to vanilla's
-     * nine-pixel line and then takes the HUD's own step down from it - so a HUD row is exactly [TYPE_SCALE] of a
-     * vanilla line and every element that measures type agrees with every element that draws it.
-     */
-    val lineHeight: Float get() = mc.font.lineHeight * scale * TYPE_SCALE
+    /** Converts a theme CSS dimension into the same GUI-scaled coordinate space as the overlay pass. */
+    val userScale: Float get() = scale
+    fun px(value: Float): Float = originalHudPx(value, scale)
 
-    fun width(text: String): Float =
-        font.getStringWidth(Component.literal(text), drawScale)
+    /** The upstream font's normal 14px line box is 17px before the theme zoom. */
+    val lineHeight: Float get() = px(17f)
+
+    fun width(text: String, textScale: Float = 1f): Float =
+        font.getStringWidth(Component.literal(text), drawScale * textScale)
 
     /**
      * A glass pill: the blurred scene, the neutral tint and the shader's edge light, all from one quad.
@@ -97,12 +96,7 @@ internal class HudPaint(
         }
     }
 
-    /**
-     * A panel: the same material as a pill, but with the radius and density of a larger surface.
-     *
-     * A big pane needs slightly more body than a small control, otherwise the scene behind it competes with the rows;
-     * [density] is therefore a parameter rather than a constant.
-     */
+    /** A translucent panel using the original HUD's neutral black surface. */
     fun panel(
         left: Float,
         top: Float,
@@ -112,12 +106,7 @@ internal class HudPaint(
         tint: Color4b = GLASS_TINT,
     ) {
         if (right - left <= 1f || bottom - top <= 1f) return
-        pill(left, top, right, bottom, radius = radius, tint = tint, density = PANEL_DENSITY)
-        // Every pane in the HUD wears the same rim and the same top highlight. One edge spec is what makes a set of
-        // panels look like one material instead of several skins.
-        graphics.drawRoundedRect(left + 0.5f, top + 0.5f, right - 0.5f, bottom - 0.5f, radius - 0.5f,
-            Color4b.TRANSPARENT, outlineColor = EDGE, outlineWidth = 1f)
-        sheen(left + radius, top + 1f, right - radius, top + radius * 0.6f)
+        graphics.drawRoundedRect(left, top, right, bottom, radius, tint)
     }
 
     /** The faint light that collects along the top curve of a pane. Not a gradient band: it fades in both axes. */
@@ -176,25 +165,25 @@ internal class HudPaint(
      * at the sizes a HUD uses - the geometry of the glass is what separates the type from the world, not a smear
      * under every glyph.
      */
-    fun text(text: String, x: Float, y: Float, color: Color4b) {
+    fun text(text: String, x: Float, y: Float, color: Color4b, textScale: Float = 1f) {
         if (text.isEmpty()) return
-        font.draw(graphics, Component.literal(text), x, y, color, false, drawScale)
+        font.draw(graphics, Component.literal(text), x, y, color, false, drawScale * textScale)
     }
 
-    fun textRight(text: String, right: Float, y: Float, color: Color4b) =
-        text(text, right - width(text), y, color)
+    fun textRight(text: String, right: Float, y: Float, color: Color4b, textScale: Float = 1f) =
+        text(text, right - width(text, textScale), y, color, textScale)
 
     /** [text], shortened with an ellipsis so it never spills out of its pane. */
-    fun fit(text: String, maxWidth: Float): String {
-        if (maxWidth <= 0f || width(text) <= maxWidth) return text
+    fun fit(text: String, maxWidth: Float, textScale: Float = 1f): String {
+        if (maxWidth <= 0f || width(text, textScale) <= maxWidth) return text
         var end = text.length
-        while (end > 0 && width(text.substring(0, end) + "…") > maxWidth) end--
+        while (end > 0 && width(text.substring(0, end) + "…", textScale) > maxWidth) end--
         return text.substring(0, end) + "…"
     }
 
     /** [text] centred on [centreX]. */
-    fun textCentred(text: String, centreX: Float, y: Float, color: Color4b) =
-        text(text, centreX - width(text) / 2f, y, color)
+    fun textCentred(text: String, centreX: Float, y: Float, color: Color4b, textScale: Float = 1f) =
+        text(text, centreX - width(text, textScale) / 2f, y, color, textScale)
 
     /**
      * The LiquidBounce wordmark, drawn as a textured quad on the pane.
@@ -225,19 +214,13 @@ internal class HudPaint(
          * the interface's near-white glaze dissolves against a bright sky, so the HUD carries its own body:
          * `rgba(20, 24, 32, 0.62)`, which is dark enough to read against noon and still lets the scene through.
          */
-        val GLASS_TINT = Color4b(0xE010141E.toInt())
+        val GLASS_TINT = Color4b(0xAD000000.toInt())
 
         /** How much of the blurred backdrop the tint replaces; a pane is mostly its own material. */
         const val PANEL_DENSITY = 0.72f
 
-        /**
-         * The HUD's type step relative to the interface's own: three quarters. The ClickGUI is a menu read up close and
-         * keeps its size; the HUD is glanced at while walking, and at vanilla size its labels competed with the game.
-         */
-        const val TYPE_SCALE = 0.75f
-
         /** Width of a group marker bar, in GUI units. */
-        const val MARKER_WIDTH = 3f
+        const val MARKER_WIDTH = 4f
 
         /** Corner radii: two sizes only. A large pane is 14, a small card 10 - one proportion, never a third value. */
         const val RADIUS_PANEL = 14f

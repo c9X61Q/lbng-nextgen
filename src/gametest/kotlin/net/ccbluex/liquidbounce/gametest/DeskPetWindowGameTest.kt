@@ -20,8 +20,9 @@ package net.ccbluex.liquidbounce.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.ClientGameTest
+import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenPress`
+import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenRelease`
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDeskPet
-import net.ccbluex.liquidbounce.integration.screen.nativeui.CardLayout
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeDeskPetScreen
 import java.awt.image.BufferedImage
@@ -45,45 +46,27 @@ class DeskPetWindowGameTest : ClientGameTest({ context ->
     context.fromClient { it.options.guiScale().set(1) }
     context.waitTicks(2)
 
-    // The window is reachable from the interface card, which is the only route a player has to it.
     context.setScreen { NativeClickGuiScreen() }
     context.waitForScreen(NativeClickGuiScreen::class.java)
     context.waitTicks(3)
-
-    // The desk pet has one row: its body is the switch the module already has, and the chevron beside it opens this
-    // window. A press on the switch must not open a window, and a press on the chevron must not toggle the pet.
-    val targets = context.fromClient { client ->
+    context.fromClient { (it.gui.screen() as NativeClickGuiScreen).togglePanelForTest("Settings") }
+    context.waitTicks(3)
+    val openPet = context.fromClient { client ->
         val screen = client.gui.screen() as NativeClickGuiScreen
-        // The card scrolls when the window cannot hold all ten rows; the pet's row is near the end, so the card has
-        // to be scrolled to its end before the row is on screen to press.
-        screen.mainScrollToEndForTest()
-        val rows = screen.mainRowsForTest()
-        val rowHeight = rows[1]
-        val rowCount = (rows[4] / rowHeight).toInt()
-        // Rows are looked up by what they are, not by position: the interface card grows new rows over time.
-        val bodyX = CardLayout.CARD_WIDTH / 2f
-        val petRow = (0 until rowCount).firstOrNull { index ->
-            val centre = rows[2] - rows[5] + index * rowHeight + rowHeight / 2f
-            screen.mainTargetNameForTest(bodyX, centre) == "desk-pet"
-        } ?: error("The interface card has no desk pet row")
-        val petRowCentre = rows[2] - rows[5] + petRow * rowHeight + rowHeight / 2f
-        val toggleEdge = CardLayout.CARD_WIDTH - CardLayout.PADDING - 13f
-        val chevronCentre = CardLayout.CARD_WIDTH - CardLayout.PADDING - 26f - 4f - 10f
-        arrayOf(
-            screen.mainTargetNameForTest(bodyX, petRowCentre),
-            screen.mainTargetNameForTest(chevronCentre, petRowCentre),
-            screen.mainTargetNameForTest(toggleEdge, petRowCentre),
-        )
+        val rect = screen.clientActionRectForTest("pet") ?: error("Settings has no desk pet action")
+        val x = (rect[0] + rect[2]) * 0.5f * rect[4]
+        val y = (rect[1] + rect[3]) * 0.5f * rect[4]
+        x.toDouble() to y.toDouble()
     }
-    check(targets[0] == "desk-pet") { "The pet row's body should toggle the pet, but it is ${targets[0]}" }
-    check(targets[1] == "open-desk-pet") { "The pet row's chevron should open the window, but it is ${targets[1]}" }
-    check(targets[2] == "desk-pet") { "The pet row's switch must stay a switch, but it is ${targets[2]}" }
-    val openable = context.fromClient { client ->
-        val screen = client.gui.screen() as NativeClickGuiScreen
-        screen.openDeskPetForTest()
-        client.gui.screen() is NativeDeskPetScreen
+    ImageIO.write(ImageIO.read(context.takeScreenshot("desk-pet-settings-entry").toFile()), "png",
+        File("../../reports/clickgui/settings-entry.png").apply { parentFile.mkdirs() })
+    context.fromClient {
+        it.mouseHandler.`liquidbounce$simulateScreenPress`(openPet.first, openPet.second,
+            InputConstants.MOUSE_BUTTON_LEFT)
     }
-    check(openable) { "The Desk pet row did not open the pet's window" }
+    context.waitTicks(2)
+    context.fromClient { it.mouseHandler.`liquidbounce$simulateScreenRelease`() }
+    context.waitTicks(3)
 
     context.waitForScreen(NativeDeskPetScreen::class.java)
     context.waitTicks(4)
@@ -192,7 +175,7 @@ class DeskPetWindowGameTest : ClientGameTest({ context ->
 })
 
 private fun keep(image: BufferedImage) {
-    val out = File("build/reports/desk-pet-window.png")
+    val out = File("../../reports/desk-pet-window.png")
     out.parentFile.mkdirs()
     ImageIO.write(image, "png", out)
 }

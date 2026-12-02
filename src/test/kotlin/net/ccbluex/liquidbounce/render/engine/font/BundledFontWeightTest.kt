@@ -110,6 +110,19 @@ class BundledFontWeightTest {
     }
 
     @Test
+    fun `bold UI rendering strengthens the same Han glyph`() {
+        val medium = load(hanResource)
+        val bold = medium.deriveFont(Font.BOLD)
+        val mediumInk = solidFraction(medium, "\u79fb")
+        val boldInk = solidFraction(bold, "\u79fb")
+
+        assertTrue(
+            boldInk > mediumInk * 1.03,
+            "Bold UI rendering did not strengthen the Han glyph ($mediumInk -> $boldInk)",
+        )
+    }
+
+    @Test
     fun `the bundled Han face is heavier than plain regular`() {
         val han = solidFraction(load(hanResource), "\u79fb")
 

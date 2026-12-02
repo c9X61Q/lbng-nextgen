@@ -38,7 +38,23 @@ fun choicePopupFor(value: Value<*>): ChoicePopup? = when (value) {
     is ChoiceListValue<*> -> singleChoicePopup(value)
     is MultiChoiceListValue<*> -> multiChoicePopup(value)
     is ItemListValue<*, *> -> itemListPopup(value)
-    else -> null
+    else -> {
+        val options = choiceOptions(value)
+        if (options.isEmpty()) {
+            null
+        } else {
+            ChoicePopup(
+                valueDisplayName(value.name),
+                options.map { option ->
+                    ChoiceEntry(
+                        label = optionDisplayName(option),
+                        isSelected = { selectedChoice(value) == option },
+                        toggle = { value.setByString(option) },
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Suppress("UNCHECKED_CAST")

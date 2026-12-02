@@ -24,7 +24,7 @@ import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.features.module.modules.player.autoqueue.presets.AutoQueueCustom
 import net.ccbluex.liquidbounce.features.module.modules.player.autoqueue.presets.AutoQueueGommeDuels
 import net.ccbluex.liquidbounce.features.module.modules.player.autoqueue.presets.AutoQueueHypixelSW
-import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -45,7 +45,7 @@ object ModuleAutoQueue : ClientModule("AutoQueue", ModuleCategories.PLAYER, alia
     private enum class PauseCondition(override val tag: String) : Tagged, BooleanSupplier {
         CLICK_GUI_OPEN("ClickGuiOpen") {
             override fun getAsBoolean(): Boolean {
-                return mc.gui.screen() is NativeClickGuiScreen
+                return mc.gui.screen() is SimpleClickGuiScreen
             }
         },
         CHAT_SCREEN_OPEN("ChatScreenOpen") {

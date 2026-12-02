@@ -49,6 +49,9 @@ private val IDENTIFIER_WORDS = Regex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+")
 
 /** Exact phrases where word-by-word substitution would lose the meaning or put the words in an unnatural order. */
 private val VALUE_NAMES_ZH = mapOf(
+    "AnchorSettleDelay" to "重生锚稳定延迟", "BorderWidth" to "边框宽度",
+    "Monsters" to "怪物", "Settings" to "设置", "SettingsX" to "设置面板 X 坐标",
+    "SettingsY" to "设置面板 Y 坐标", "ShowStage" to "显示阶段",
     "AccurateLatency" to "精确延迟", "BowAimbot" to "弓箭自瞄", "Breath of the Nautilus" to "鹦鹉螺之息",
     "C2SPackets" to "C2S 数据包", "S2CPackets" to "S2C 数据包", "CubeCraft-2026-06-13" to "CubeCraft 2026-06-13",
     "CubeCraft-2026-06-18-GuiMove" to "CubeCraft 2026-06-18 界面移动",

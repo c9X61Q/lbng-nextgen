@@ -108,6 +108,21 @@ class NativeClickGuiModelTest {
         assertFalse(rows.any { it.valueType == ValueType.INVALID })
     }
 
+    @Test
+    fun `mode groups expose real choices to normal and world popups`() {
+        val root = object : ToggleableValueGroup(null, "Root", false) {
+            fun installModes() = modes(this, "Mode", activeIndex = 0) { parent ->
+                arrayOf(TestMode("First", parent), TestMode("Second", parent))
+            }
+        }
+        val group = root.installModes()
+
+        val popup = checkNotNull(choicePopupFor(group))
+        check(popup.entries.map { it.label } == listOf("First", "Second"))
+        popup.entries[1].toggle()
+        check(group.activeMode.name == "Second")
+    }
+
     private class TestMode(
         name: String,
         override val parent: ModeValueGroup<*>,

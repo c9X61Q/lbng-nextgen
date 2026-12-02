@@ -39,15 +39,12 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  *
  * The client's in-game dashboard, drawn natively.
  *
- * It used to be a page in a browser: a whole CEF process, a websocket bridge and a theme bundle just to paint a list of
- * module names. It is a handful of glass pills now, composited by the same GUI pipeline as the ClickGUI - one shared
- * blurred backdrop per frame, no browser, no theme, and the same material as the interface, so the two read as one
- * system instead of a game overlay next to a web panel.
+ * The native HUD reproduces the original LiquidBounce components without a browser or a second settings system.
  *
  * Three elements:
- * - [HudArraylist] lists the running modules, right-aligned and sorted by width.
- * - [HudKeybinds] lists the modules that have a key, so the player never has to open the GUI to remember one.
- * - [HudNotifications] surfaces what the client reports, sliding in and fading out on its own clock.
+ * - [HudArraylist] lists running modules in independent, right-aligned rows.
+ * - [HudKeybinds] lists bound modules and their keys.
+ * - [HudNotifications] surfaces client events in the original icon-and-text layout.
  */
 object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hide = true) {
 

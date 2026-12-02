@@ -29,8 +29,10 @@ import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.config.types.Value
 import net.ccbluex.liquidbounce.config.types.group.ValueGroup
+import net.ccbluex.liquidbounce.integration.screen.nativeui.CLIENT_SETTINGS_PANEL
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SEARCH_CARD
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.mc
 
@@ -75,6 +77,7 @@ object ModuleClickGui :
     val isInSearchBar: Boolean
         get() = when (val screen = mc.gui.screen()) {
             is NativeClickGuiScreen -> screen.isTextInputActive
+            is SimpleClickGuiScreen -> screen.isTextInputActive
             else -> false
         }
 
@@ -92,16 +95,7 @@ object ModuleClickGui :
         }
     }
 
-    /**
-     * Which category cards the interface shows.
-     *
-     * This lives on the ClickGUI rather than on the screen because it is a preference, not a layout: it survives
-     * reopening the GUI, it is saved with the configuration, and both the flat grid and the world ring read it, so a
-     * hidden category is hidden in both modes and never spawns a hologram card.
-     *
-     * Every card starts hidden. The interface opens on the main card alone, and the player builds the row they want
-     * from there: a fresh profile showing nine categories at once is a wall of text nobody asked for.
-     */
+    /** Which category cards Main has added to the workspace. The key names are retained from the original Main card. */
     internal val categoryVisibility: Map<String, Value<Boolean>>
 
     /**
@@ -111,20 +105,26 @@ object ModuleClickGui :
      * a workspace, and a workspace that rearranges itself every time it is opened is not one.
      */
     private val cardOffsets = HashMap<String, Pair<Value<Float>, Value<Float>>>()
+    private val panelExpandedStates = HashMap<String, Value<Boolean>>()
+    private val moduleExpandedStates = HashMap<String, Value<Boolean>>()
+    private lateinit var expandedPanels: ValueGroup
+    private lateinit var expandedModules: ValueGroup
 
     init {
         tree(Snapping)
 
         val group = tree(ValueGroup("Categories"))
-        categoryVisibility = ModuleCategories.entries.associate { category ->
-            category.tag to group.boolean(category.tag, false).onChanged {
+        categoryVisibility = (ModuleCategories.entries.map { it.tag } + CLIENT_SETTINGS_PANEL).associateWith { tag ->
+            group.boolean(tag, false).onChanged {
                 EventManager.callEvent(ClickGuiValueChangeEvent(ModuleClickGui))
                 sync()
             }
         }
+        expandedPanels = tree(ValueGroup("ExpandedPanels"))
+        expandedModules = tree(ValueGroup("ExpandedModules"))
 
         val layout = tree(ValueGroup("Layout"))
-        (listOf(SEARCH_CARD) + ModuleCategories.entries.map { it.tag }).forEach { tag ->
+        (listOf(SEARCH_CARD, CLIENT_SETTINGS_PANEL) + ModuleCategories.entries.map { it.tag }).forEach { tag ->
             cardOffsets[tag] = layout.float("${tag}X", 0f, -4000f..4000f) to
                 layout.float("${tag}Y", 0f, -4000f..4000f)
         }
@@ -142,12 +142,28 @@ object ModuleClickGui :
         EventManager.callEvent(ClickGuiValueChangeEvent(this))
     }
 
-    /** `true` when [tag]'s card is shown. An unknown tag is shown: a card nobody can hide cannot disappear silently. */
-    fun isCategoryVisible(tag: String): Boolean = categoryVisibility[tag]?.get() ?: true
+    /** `true` when Main has added [tag]'s card to the workspace. */
+    fun isCategoryVisible(tag: String): Boolean = categoryVisibility[tag]?.get() ?: false
 
-    /** Shows or hides one category card. */
+    /** Adds or removes one category card without changing its expanded state. */
     fun setCategoryVisible(tag: String, visible: Boolean) {
         categoryVisibility[tag]?.set(visible)
+    }
+
+    fun isPanelExpanded(tag: String): Boolean = panelExpandedStates.getOrPut(tag) {
+        expandedPanels.boolean(tag, true)
+    }.get()
+
+    fun setPanelExpanded(tag: String, expanded: Boolean) {
+        panelExpandedStates.getOrPut(tag) { expandedPanels.boolean(tag, true) }.set(expanded)
+    }
+
+    fun isModuleExpanded(name: String): Boolean = moduleExpandedStates.getOrPut(name) {
+        expandedModules.boolean(name, false)
+    }.get()
+
+    fun setModuleExpanded(name: String, expanded: Boolean) {
+        moduleExpandedStates.getOrPut(name) { expandedModules.boolean(name, false) }.set(expanded)
     }
 
     /**
@@ -166,10 +182,12 @@ object ModuleClickGui :
         }
 
         mc.execute {
-            if (mc.gui.screen() is NativeClickGuiScreen) {
+            if (mc.gui.screen() is NativeClickGuiScreen || mc.gui.screen() is SimpleClickGuiScreen) {
                 mc.gui.setScreen(null)
-            } else {
+            } else if (nativeWorldSpace && mc.level != null) {
                 mc.gui.setScreen(NativeClickGuiScreen())
+            } else {
+                mc.gui.setScreen(SimpleClickGuiScreen())
             }
         }
         super.onEnabled()
@@ -183,15 +201,14 @@ object ModuleClickGui :
             return
         }
 
-        (mc.gui.screen() as? NativeClickGuiScreen)?.requestRefresh()
+        (mc.gui.screen() as? SimpleClickGuiScreen)?.requestRefresh()
     }
 
     /**
      * Called when the screen has to be rebuilt instead of refreshed.
      */
     fun invalidate() {
-        val screen = mc.gui.screen() as? NativeClickGuiScreen ?: return
-        screen.requestRefresh()
+        (mc.gui.screen() as? SimpleClickGuiScreen)?.requestRefresh()
     }
 
 }

@@ -70,19 +70,13 @@ object FontManager {
      * Bundled CJK face. Latin glyphs always resolve through [COMMON_FONT] first, so English keeps JetBrains Mono while
      * Chinese is drawn by Noto Sans SC.
      *
-     * It used to be Microsoft YaHei, whose licence does not allow redistributing the file with the client and whose
-     * weight was too heavy next to the mono Latin face. It is Medium rather than Regular for a reason that only shows
-     * on screen: [COMMON_FONT] is JetBrains Mono *Medium*, and a Regular Han face next to it is a quarter lighter at
-     * the same size - measured at 19px, a Han glyph fills 0.34 of its box where the Latin Medium fills 0.47. At the
-     * size the interface draws body text that difference is the whole difference between type that reads and type that
-     * looks washed out, because a Han stroke then lands under one screen pixel and the lighter face has nothing left to
-     * give. Medium is weight 500, the same as the Latin face.
-     *
-     * The OFL allows shipping it, so one bundled copy serves every install.
+     * The bundled Noto Sans SC Medium file is rendered with the bold style at UI sizes: small Han strokes otherwise
+     * lose too much coverage beside JetBrains Mono Medium. The file and its OFL license are unchanged, and the same
+     * bundled copy serves every install.
      */
     private val CJK_FONT by AsyncLazy {
         runCatching {
-            bundledFont("/resources/liquidbounce/fonts/NotoSansSC-Medium.ttf")
+            bundledFont("/resources/liquidbounce/fonts/NotoSansSC-Medium.ttf", uiBold = true)
         }.recoverCatching {
             // A jar built from a source tree without the bundled face still gets Han coverage from the platform.
             systemFont(resolveSystemCjkFamily())
@@ -323,14 +317,15 @@ object FontManager {
         return true
     }
 
-    private suspend fun bundledFont(resourcePath: String): FontFace {
+    private suspend fun bundledFont(resourcePath: String, uiBold: Boolean = false): FontFace {
         val buffer = requireNotNull(FontManager::class.java.getResourceAsStream(resourcePath)) {
             "Missing bundled font $resourcePath"
         }.use { input ->
             Buffer().also { buffer -> buffer.readFrom(input) }
         }
         val source = FontFace.Source.InMemory(buffer.sha256())
-        val font = buffer.inputStream().createFont().deriveFont(DEFAULT_FONT_SIZE)
+        val font = buffer.inputStream().createFont()
+            .deriveFont(if (uiBold) Font.BOLD else Font.PLAIN, DEFAULT_FONT_SIZE)
 
         return FontFace(font.name, DEFAULT_FONT_SIZE, source).apply {
             fillDerivedStyles(font)

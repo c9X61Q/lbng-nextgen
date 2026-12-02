@@ -35,6 +35,7 @@ import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.awt.image.BufferedImage
+import java.io.File
 import java.util.UUID
 import javax.imageio.ImageIO
 import kotlin.math.abs
@@ -59,38 +60,20 @@ class NativeInterfaceGameTest : SingleplayerGameTest({
 
     // The vanilla HUD is left on: the client's overlay pass rides on it, and F1 skips that whole pass.
     try {
-        // ---- the interface card manages the categories ----
         client { it.gui.setScreen(NativeClickGuiScreen()) }
         ticks(6)
-        // A fresh interface is the main card alone; the player builds the row from its switches.
-        val before = client { (it.gui.screen() as NativeClickGuiScreen).categories() }
-        check(before.isEmpty()) { "The ClickGUI should open with no category cards: $before" }
-
-        client { (it.gui.screen() as NativeClickGuiScreen).setCategoryVisible("Combat", true) }
-        ticks(4)
-        val shown = client { (it.gui.screen() as NativeClickGuiScreen).categories() }
-        check(shown.contains("Combat")) { "Switching Combat on did not add its card: $shown" }
-
-        client {
-            (it.gui.screen() as NativeClickGuiScreen).setCategoryVisible("Combat", false)
+        val initialCards = client { (it.gui.screen() as NativeClickGuiScreen).worldCardsForTest() }
+        check(initialCards.containsAll(listOf("main", "Combat", "Settings"))) {
+            "The original panels were not placed in world space: $initialCards"
         }
+        client { (it.gui.screen() as NativeClickGuiScreen).togglePanelForTest("Combat") }
         ticks(4)
-        val hidden = client { (it.gui.screen() as NativeClickGuiScreen).categories() }
-        check(!hidden.contains("Combat")) { "Hiding Combat left its card behind: $hidden" }
-        check(client { !ModuleClickGui.isCategoryVisible("Combat") }) {
-            "Hiding a category must be remembered on the ClickGUI, not only on the screen"
+        check(client { ModuleClickGui.isCategoryVisible("Combat") }) {
+            "Expanding the Combat panel did not update the shared panel state"
         }
-
-        // A world session starts closed regardless of the flat layout's saved category visibility.
-        client { ModuleClickGui.nativeWorldSpace = true }
-        ticks(6)
         val worldCards = client { (it.gui.screen() as NativeClickGuiScreen).worldCardsForTest() }
-        check(worldCards == listOf("main")) { "World mode must start with main only: $worldCards" }
-
-        client {
-            ModuleClickGui.nativeWorldSpace = false
-            ModuleClickGui.setCategoryVisible("Combat", true)
-        }
+        check("Combat" in worldCards) { "Collapsing a panel must not remove the original category panel" }
+        client { (it.gui.screen() as NativeClickGuiScreen).togglePanelForTest("Combat") }
         ticks(4)
 
         // ---- the music window ----
@@ -171,6 +154,9 @@ class NativeInterfaceGameTest : SingleplayerGameTest({
         }
         ticks(8)
         val withOverlays = ImageIO.read(context.takeScreenshot("native-interface-overlays").toFile())
+        ImageIO.write(
+            withOverlays, "png", File("../../reports/hud/original-overlays.png").apply { parentFile.mkdirs() },
+        )
         check(differentPixels(withOverlays, plain) > 300) {
             "The name tag and target HUD drew nothing over the entity"
         }

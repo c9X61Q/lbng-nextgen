@@ -18,7 +18,6 @@
  */
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
-import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.additions.`liquidbounce$forceGrabMouse`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$isMouseGrabbed`
 import net.ccbluex.liquidbounce.event.EventListener
@@ -28,7 +27,6 @@ import net.ccbluex.liquidbounce.event.events.WorldRenderEvent
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
-import net.ccbluex.liquidbounce.render.engine.GlassBackdrop
 import net.ccbluex.liquidbounce.render.withPositionRelativeToCamera
 import net.ccbluex.liquidbounce.render.withPush
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -126,10 +124,9 @@ internal class WorldCard(val category: String) {
 /**
  * World (VR) mode of the native ClickGUI.
  *
- * The screen opens a ring of holographic cards at [ModuleClickGui.nativeWorldDistance] in front of the player and
- * then lets go: the player keeps walking and looking, the cards stay where they were placed, and distance scaling is
- * ordinary perspective. The crosshair is the pointer - its ray is intersected with each card plane - a short click
- * toggles the module under it and a long press on a header swings the card along its arc.
+ * The original floating panels are placed at [ModuleClickGui.nativeWorldDistance] in front of the player.
+ * The player keeps walking and looking, the panels stay at their world anchors, and distance scaling is ordinary
+ * perspective. The crosshair is the pointer; a short click activates a row and a held header moves a panel.
  *
  * Every card is painted as world geometry through [WorldCardCanvas] rather than rendered into an offscreen target and
  * put on a quad. A texture would have to be resampled whenever the card changed size on screen, which is exactly what
@@ -138,7 +135,7 @@ internal class WorldCard(val category: String) {
  */
 @Suppress("TooManyFunctions")
 internal class NativeWorldClickGuiSession(
-    private val screen: NativeClickGuiScreen,
+    private val screen: SimpleClickGuiScreen,
 ) : EventListener, AutoCloseable {
 
     val cards = LinkedHashMap<String, WorldCard>()
@@ -170,15 +167,13 @@ internal class NativeWorldClickGuiSession(
     private var dragStartedAt = 0L
 
     val isActive: Boolean
-        get() = ModuleClickGui.nativeWorldSpace && mc.level != null && mc.gui.screen() === screen
+        get() = screen.isWorldMode && mc.gui.screen() === screen
 
     private val hook = on(WorldRenderEvent::class.java) { event ->
         if (!isActive) return@on
         ensureLayout()
+        screen.beginWorldFrame()
         val deltaSeconds = frameDelta()
-        // Frost the scene once for every card this frame; each card's glass shader samples the result at its own
-        // screen position, so eight cards cost the same background work as one.
-        GlassBackdrop.prepare()
         // The crosshair is resolved first, so a card painted this frame already shows the hover state the pointer has
         // now instead of the one it had one frame ago.
         updateAim(event)
@@ -197,15 +192,12 @@ internal class NativeWorldClickGuiSession(
             return@on
         }
         val hovered = hoveredCard
-        if (hovered != null && !hovered.isSearch && screen.worldScroll(hovered.category, event.vertical)) {
+        if (hovered != null && screen.worldScroll(hovered.category, event.vertical)) {
             event.cancelEvent()
         }
     }
 
-    /**
-     * Starts every world session with main alone. Categories are placed only when the player opens them from main,
-     * in a flat grid beside it; saved flat-mode visibility never spawns a ring of cards on entry.
-     */
+    /** Places the search field and every original panel around the player, using the shared collapsed state. */
     private fun buildLayout() {
         val camera = mc.gameRenderer.mainCamera()
         val eye = camera.position()
@@ -214,17 +206,25 @@ internal class NativeWorldClickGuiSession(
         val distance = ModuleClickGui.nativeWorldDistance
         val angle = Math.toRadians(yaw.toDouble())
         val main = WorldCard(SEARCH_CARD)
+        val mainSize = screen.worldDesignSize(SEARCH_CARD)
+        main.designWidth = mainSize.first
+        main.designHeight = mainSize.second
         main.anchor = Vec3(
             eye.x + cos(angle) * distance,
             eye.y,
             eye.z + sin(angle) * distance,
         )
-        main.worldHeight = worldHeightFor(distance)
+        main.worldHeight = worldHeightFor(distance) * main.designHeight /
+            (OriginalClickGuiMetrics.HEADER_HEIGHT + OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT)
         main.yawDegrees = yaw + 180f
         main.orbitCenter = eye
         main.orbitRadius = distance.toDouble()
         main.layoutSlot = 0
         cards[SEARCH_CARD] = main
+        screen.worldPanelTags().drop(1).forEach {
+            layout.setVisible(it, ModuleClickGui.isCategoryVisible(it))
+        }
+        reflowCategories()
     }
 
     private fun ensureLayout() {
@@ -232,19 +232,6 @@ internal class NativeWorldClickGuiSession(
         buildLayout()
         layoutBuilt = true
     }
-
-    /**
-     * Design height of the interface card as placed.
-     *
-     * It is at least the height the switches need: the card used to be a fixed 320 units tall, which was shorter than
-     * its own list, so it opened on a scroll bar with a couple of rows floating in a tall pane. A taller card keeps
-     * every switch reachable by looking at it.
-     */
-    val mainDesignHeight: Float
-        get() = maxOf(
-            CardLayout.CARD_HEIGHT,
-            ClickGuiMainRows.naturalHeight(ModuleCategories.entries.size + MAIN_EXTRA_ROWS),
-        )
 
     fun visibleCards(): List<String> = layout.cards()
 
@@ -270,15 +257,24 @@ internal class NativeWorldClickGuiSession(
         val main = cards.getValue(SEARCH_CARD)
         val normal = normalOf(main.yawDegrees)
         val right = UP.cross(normal).normalize()
-        val unit = main.worldHeight / CardLayout.CARD_HEIGHT
-        val spacing = (CardLayout.CARD_WIDTH + WORLD_CARD_GAP) * unit
+        val unit = main.worldHeight / main.designHeight.coerceAtLeast(1f)
         layout.cards().drop(1).forEach { category ->
             val slot = layout.slotOf(category) ?: return@forEach
             val card = cards.getOrPut(category) { WorldCard(category) }
-            card.anchor = main.anchor.add(right.scale(slot * spacing.toDouble()))
-            card.worldHeight = main.worldHeight
+            val size = screen.worldDesignSize(category)
+            card.designWidth = size.first
+            card.designHeight = size.second
+            card.worldHeight = card.designHeight * unit
+            val distance = main.designWidth / 2f + WORLD_CARD_GAP +
+                (kotlin.math.abs(slot) - 1) * (OriginalClickGuiMetrics.PANEL_WIDTH + WORLD_CARD_GAP) +
+                card.designWidth / 2f
+            val direction = if (slot < 0) -1 else 1
+            card.anchor = main.anchor.add(right.scale(direction * distance * unit.toDouble()))
             card.yawDegrees = main.yawDegrees
-            if (card.appear == 0f) card.yOffset = main.yOffset
+            if (card.appear == 0f) {
+                card.yOffset = ((OriginalClickGuiMetrics.HEADER_HEIGHT +
+                    OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT - card.designHeight) * unit) / 2f
+            }
             card.orbitCenter = main.orbitCenter
             card.orbitRadius = card.anchor.distanceTo(card.orbitCenter)
             card.layoutSlot = slot
@@ -315,20 +311,25 @@ internal class NativeWorldClickGuiSession(
 
         cards.values.forEach { card ->
             card.appear = (card.appear + deltaSeconds * APPEAR_SPEED).coerceAtMost(1f)
+            val previousHeight = card.designHeight.coerceAtLeast(1f)
+            val previousUnit = card.worldHeight / previousHeight
+            val size = screen.worldDesignSize(card.category)
+            if (size.second != card.designHeight) {
+                card.yOffset += (card.designHeight - size.second) * previousUnit / 2f
+                card.worldHeight = size.second * previousUnit
+            }
+            card.designWidth = size.first
+            card.designHeight = size.second
             val centre = card.centre()
             val normal = normalOf(card.yawDegrees)
             val toEye = eye.subtract(centre)
             val distanceToCamera = toEye.length()
             val facing = normal.dot(toEye) / distanceToCamera.coerceAtLeast(1.0E-4)
-            // A pane of glass is a solid object from both sides: walking around it must not make a card vanish.
-            // Seen from behind it is drawn as the same material mirrored, which is exactly what a real pane shows -
-            // the type reads reversed through the thickness instead of disappearing.
+            // Panels are world geometry from both sides: walking around one must not make it vanish.
+            // The back face uses the mirrored basis below, so hit testing and drawing agree.
             val backside = facing <= 0.0
 
             val halfHeight = card.worldHeight / 2f * card.appear.coerceAtLeast(0.001f)
-            // One design unit in blocks: the whole card is painted in design coordinates and scaled once.
-            card.designWidth = CardLayout.CARD_WIDTH
-            card.designHeight = if (card.category == SEARCH_CARD) mainDesignHeight else CardLayout.CARD_HEIGHT
             val unit = halfHeight * 2f / card.designHeight
 
             val right = UP.cross(normal).normalize().let { if (backside) it.scale(-1.0) else it }
@@ -448,9 +449,11 @@ internal class NativeWorldClickGuiSession(
         dragStartedAt = System.currentTimeMillis()
     }
 
-    fun endDrag() {
+    fun endDrag(): Boolean {
+        val completedGesture = dragging != null && System.currentTimeMillis() - dragStartedAt >= DRAG_START_MILLIS
         dragging = null
         dragGrab = null
+        return completedGesture
     }
 
     val isDragging: Boolean
@@ -514,7 +517,7 @@ internal class NativeWorldClickGuiSession(
      * at any card. The stock grab would close the screen, hence the dedicated grab.
      */
     fun updateMouseGrab() {
-        if (!ModuleClickGui.nativeWorldSpace) return
+        if (!screen.isWorldMode) return
         val mouseHandler = mc.mouseHandler
         if (!mouseHandler.`liquidbounce$isMouseGrabbed`()) {
             mouseHandler.`liquidbounce$forceGrabMouse`()
@@ -544,9 +547,6 @@ internal class NativeWorldClickGuiSession(
 
         /** Gap between neighbouring cards, in the same design units as the flat grid. */
         const val WORLD_CARD_GAP = 14f
-
-        /** Rows the interface card draws beyond one per category: the music switch, the desk pet's and the language. */
-        const val MAIN_EXTRA_ROWS = 3
 
         /** Fade-in rate of a newly placed card, in units of full opacity per second. */
         const val APPEAR_SPEED = 6f
@@ -590,5 +590,5 @@ private fun billboardBasis(right: Vec3, normal: Vec3): Matrix4f = Matrix4f(
 
 /** Test-facing access to the world session of a screen; production code uses the private field. */
 object NativeWorldClickGuiGameTestHook {
-    internal fun sessionOf(screen: NativeClickGuiScreen): NativeWorldClickGuiSession = screen.worldSessionForTest()
+    internal fun sessionOf(screen: SimpleClickGuiScreen): NativeWorldClickGuiSession = screen.worldSessionForTest()
 }
