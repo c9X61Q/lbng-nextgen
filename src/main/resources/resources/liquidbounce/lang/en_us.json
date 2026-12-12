@@ -876,5 +876,10 @@
   "liquidbounce.module.autoGapple.health.description": "Start eating below this amount of health, measured in HP.",
   "liquidbounce.module.autoGapple.silent.description": "Use a hotbar apple without changing the visible selected slot.",
   "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",
-  "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls."
+  "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls.",
+  "liquidbounce.module.speedTelly.description": "Aims and places bridge blocks as you move in the direction of your camera.",
+  "liquidbounce.module.speedTelly.variationChance.description": "Chance per bridge section to attempt a safe shape variation.",
+  "liquidbounce.module.speedTelly.raisedSteps.description": "Allow two stacked blocks when a jump can reach the raised landing.",
+  "liquidbounce.module.speedTelly.loweredSteps.description": "Allow stepping down where existing lower terrain provides room to land.",
+  "liquidbounce.module.speedTelly.bumps.description": "Allow a raised block behind you after passing its position."
 }
