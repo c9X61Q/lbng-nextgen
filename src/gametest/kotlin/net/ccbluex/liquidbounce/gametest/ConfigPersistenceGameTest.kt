@@ -21,6 +21,8 @@ package net.ccbluex.liquidbounce.gametest
 import com.google.gson.JsonParser
 import net.ccbluex.gametest.harness.ClientGameTest
 import net.ccbluex.liquidbounce.config.ConfigSystem
+import net.ccbluex.liquidbounce.features.module.ModuleManager
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2
 import net.ccbluex.liquidbounce.config.types.Config
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext
 import java.nio.file.Files
@@ -69,6 +71,32 @@ private fun test(context: ClientGameTestContext) {
             config.jsonFile.deleteRecursively()
             ConfigSystem.remove(config)
         }
+    }
+    survivesWorldExitAndConfigReload(context)
+}
+
+private fun survivesWorldExitAndConfigReload(context: ClientGameTestContext) {
+    val module = ModuleCrystalAura2
+    val config = ModuleManager.modulesConfig
+    try {
+        context.restoring(module) {
+            val save = context.worldBuilder().setUseConsistentSettings(true).create().use { world ->
+                context.onClient { module.enabled = true }
+                world.worldSave
+            }
+            context.waitTick()
+            context.onClient {
+                check(module.enabled) { "Leaving the world switched off CrystalAura2" }
+                module.enabled = false
+                ConfigSystem.load(config)
+                check(module.enabled) { "Reloading modules.json did not restore CrystalAura2" }
+            }
+            save.open().use {
+                context.onClient { check(module.running) { "CrystalAura2 did not run after rejoining" } }
+            }
+        }
+    } finally {
+        context.onClient { ConfigSystem.store(config) }
     }
 }
 

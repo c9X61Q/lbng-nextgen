@@ -470,6 +470,7 @@ object LiquidBounce : EventListener {
         }
         isInitialized = false
         logger.info("Shutting down client...")
+        ConfigSystem.storeAll()
 
         // Unregister all event listener and stop all running tasks
         ChunkScanner.stopThread()
@@ -482,11 +483,6 @@ object LiquidBounce : EventListener {
         }
 
         AddonManager.notifyStopping()
-
-        // Save all configurations
-        ConfigSystem.storeAll()
-
-
     }
 
     /**

@@ -53,7 +53,6 @@ object ModuleCrystalAura2 : ClientModule(
     "CrystalAura2",
     ModuleCategories.COMBAT,
     aliases = listOf("AutoCrystal2", "CA2"),
-    disableOnQuit = true,
 ) {
 
     /**

@@ -52,6 +52,7 @@ import net.ccbluex.liquidbounce.utils.raytracing.raytraceBlock
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.world.item.Item
@@ -309,14 +310,17 @@ internal object CrystalAura2Spots : MinecraftShortcuts {
         if (!guardPlaced(anchor)) return false
         val slot = Slots.Hotbar.findClosestSlot { it.isEmpty || it.item != Items.GLOWSTONE } ?: return false
         val aimed = anchorInteraction(anchor, state) ?: return false
-        val (hit, rotation) = aimed
+        val (_, rotation) = aimed
         requestTurn(requester, rotation)
-        if (RotationManager.serverRotation.directionAngleTo(rotation) > 1.0f) return true
-        with(requester) {
+        val serverRotation = RotationManager.serverRotation
+        if (serverRotation.directionAngleTo(rotation) > 1.0f) return false
+        val hit = raytraceBlock(ModuleCrystalAura2.range.get().toDouble(), serverRotation, anchor, state)
+            ?: return false
+        if (hit.type != HitResult.Type.BLOCK || hit.blockPos != anchor) return false
+        return with(requester) {
             SilentHotbar.selectSlotSilently(this, slot, 2)
-            interactBlock(hit, InteractionHand.MAIN_HAND, SwingMode.DO_NOT_HIDE)
+            interactBlock(hit, InteractionHand.MAIN_HAND, SwingMode.DO_NOT_HIDE) is InteractionResult.Success
         }
-        return true
     }
 
     private fun anchorInteraction(anchor: BlockPos, state: BlockState) =

@@ -20,6 +20,7 @@ package net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2
 
 import net.ccbluex.liquidbounce.event.EventListener
 import net.ccbluex.liquidbounce.features.module.MinecraftShortcuts
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2.ComboMode
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2.Stage
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.aiming.RotationTarget
@@ -35,6 +36,7 @@ import net.ccbluex.liquidbounce.utils.inventory.useHotbarSlotOrOffhand
 import net.ccbluex.liquidbounce.utils.item.isSword
 import net.ccbluex.liquidbounce.utils.kotlin.Priority
 import net.ccbluex.liquidbounce.utils.render.trajectory.PearlShotSolver
+import net.ccbluex.liquidbounce.utils.world.respawnAnchorWorks
 import net.minecraft.core.BlockPos
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.LivingEntity
@@ -53,6 +55,9 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
     private var retryAt = 0L
 
     private var swordHitAt = 0L
+    private var swordHitHeight = 0.0
+    private var swordLiftObserved = false
+    private var swordCrystalBroke = false
 
     private var anchor: BlockPos? = null
     private var guard: BlockPos? = null
@@ -60,38 +65,89 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
     private var explodedAt = 0L
     private var pearlThrown = false
     private var complete = false
+    private var anchorFollowUpFinished = false
 
-    internal fun tick(target: LivingEntity, selectedMode: ModuleCrystalAura2.ComboMode): Stage? {
-        if (mode != selectedMode || targetId != target.id) resetSequence(selectedMode, target.id)
+    internal fun tick(target: LivingEntity?, selectedMode: ComboMode): Stage? {
+        val selectedTarget = target?.id ?: -1
+        if (mode != selectedMode || targetId != selectedTarget && !ownsAnchorSequence(selectedMode)) {
+            resetSequence(selectedMode, selectedTarget)
+        }
         if (complete) return null
 
         val now = System.nanoTime()
-        if (now < retryAt) return null
+        if (selectedMode == ComboMode.SwordCrystal && target != null) {
+            updateSwordWindow(target, now)
+            if (swordHitAt == 0L && target.distanceToSqr(player) > SWORD_REACH * SWORD_REACH) {
+                startedAt = 0L
+                return if (Slots.Hotbar.findClosestSlot { it.isSword } == null) Stage.NoSword else Stage.Waiting
+            }
+        }
+        if (now < retryAt) return Stage.Waiting
         if (startedAt == 0L) startedAt = now
-        if (elapsedMs(startedAt, now) >= ModuleCrystalAura2.Combo.maxDuration.get()) {
-            resetSequence(selectedMode, target.id)
+        val config = ModuleCrystalAura2.Combo
+        val duration = if (explodedAt == 0L) {
+            config.maxDuration.get().toLong()
+        } else {
+            maxOf(config.maxDuration.get().toLong(), MIN_ANCHOR_FOLLOW_UP_MS + config.anchorSettleDelay.get())
+        }
+        if (!swordLiftObserved && elapsedMs(startedAt, now) >= duration) {
+            if (ownsAnchorSequence(selectedMode)) {
+                complete = true
+                return null
+            }
+            resetSequence(selectedMode, selectedTarget)
             retryAt = now + ModuleCrystalAura2.Combo.retryDelay.get() * NANOS_PER_MS
             return Stage.TimedOut
         }
 
         return when (selectedMode) {
-            ModuleCrystalAura2.ComboMode.None -> null
-            ModuleCrystalAura2.ComboMode.SwordCrystal -> swordCrystal(target, now)
-            ModuleCrystalAura2.ComboMode.AnchorPearlCrystal -> anchorPearlCrystal(target, now)
-        }
+            ComboMode.None -> null
+            ComboMode.SwordCrystal -> target?.let { swordCrystal(it, now) }
+            ComboMode.AnchorPearlCrystal -> anchorPearlCrystal(target, now)
+        }.also { if (it == Stage.Acting) startedAt = now }
     }
 
     internal fun reset() {
-        resetSequence(ModuleCrystalAura2.ComboMode.None, -1)
-        retryAt = 0L
+        resetSequence(ComboMode.None, -1)
     }
 
     internal fun onCrystalBroke() {
+        if (mode == ComboMode.AnchorPearlCrystal && complete) anchorFollowUpFinished = true
+        if (swordHitAt != 0L) {
+            swordCrystalBroke = true
+            startedAt = System.nanoTime()
+        }
+    }
+
+    internal fun ownsAnchorSequence(selectedMode: ComboMode): Boolean =
+        mode == ComboMode.AnchorPearlCrystal && mode == selectedMode && !anchorFollowUpFinished &&
+            (detonationRequested || explodedAt != 0L || complete)
+
+    internal fun awaitingSwordFollowUp(): Boolean = swordHitAt != 0L
+
+    internal fun keepsTarget(target: LivingEntity, selectedMode: ComboMode): Boolean =
+        mode == selectedMode && targetId == target.id && (swordHitAt != 0L || anchor != null && !complete)
+
+    private fun updateSwordWindow(target: LivingEntity, now: Long) {
         if (swordHitAt == 0L) return
+        if (swordLiftObserved) {
+            if (!target.onGround() || target.deltaMovement.y > LIFT_THRESHOLD) return
+        } else {
+            if (!target.onGround() &&
+                (target.y - swordHitHeight > LIFT_THRESHOLD || target.deltaMovement.y > LIFT_THRESHOLD)
+            ) {
+                swordLiftObserved = true
+                return
+            }
+            if (!swordCrystalBroke || elapsedMs(swordHitAt, now) < LIFT_CONFIRMATION_MS) return
+        }
+
         swordHitAt = 0L
+        swordLiftObserved = false
+        swordCrystalBroke = false
         startedAt = 0L
         lastActionAt = 0L
-        retryAt = System.nanoTime() + ModuleCrystalAura2.Combo.retryDelay.get() * NANOS_PER_MS
+        retryAt = now + ModuleCrystalAura2.Combo.retryDelay.get() * NANOS_PER_MS
     }
 
     private fun swordCrystal(target: LivingEntity, now: Long): Stage? {
@@ -115,14 +171,18 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
         SilentHotbar.selectSlotSilently(ModuleCrystalAura2, sword, 2)
         if (!attackEntity(target, SwingMode.DO_NOT_HIDE)) return Stage.Waiting
         swordHitAt = now
+        swordHitHeight = target.y
         markAction(now)
         return Stage.Acting
     }
 
     @Suppress("ReturnCount")
-    private fun anchorPearlCrystal(target: LivingEntity, now: Long): Stage? {
+    private fun anchorPearlCrystal(target: LivingEntity?, now: Long): Stage? {
+        if (world.respawnAnchorWorks) return Stage.NoAnchor
         val currentAnchor = anchor
         if (currentAnchor == null) {
+            if (target == null) return Stage.NoTarget
+            if (Slots.OffhandWithHotbar.findClosestSlot(Items.ENDER_PEARL) == null) return Stage.NoPearl
             if (!actionReady(now)) return Stage.Waiting
             val existing = CrystalAura2Spots.nearestAnchor(player.eyePosition, ModuleCrystalAura2.range.get())
             val selected = existing ?: CrystalAura2Spots.placeNewAnchor(target, ModuleCrystalAura2)
@@ -133,7 +193,9 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
         }
 
         val state = currentAnchor.stateOrEmpty
-        if (detonationRequested && state.block != Blocks.RESPAWN_ANCHOR) {
+        if (detonationRequested) {
+            if (state.block == Blocks.RESPAWN_ANCHOR) return Stage.Waiting
+            detonationRequested = false
             explodedAt = now
             return Stage.Acting
         }
@@ -144,7 +206,7 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
         if (elapsedMs(explodedAt, now) < ModuleCrystalAura2.Combo.anchorSettleDelay.get()) return Stage.Waiting
 
         val floor = CrystalAura2Spots.craterFloor(currentAnchor) ?: return Stage.NoBase
-        if (CrystalAura2Spots.isInCrater(floor)) {
+        if (pearlThrown && CrystalAura2Spots.isInCrater(floor)) {
             complete = true
             return null
         }
@@ -220,12 +282,16 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
         lastActionAt = 0L
         retryAt = 0L
         swordHitAt = 0L
+        swordHitHeight = 0.0
+        swordLiftObserved = false
+        swordCrystalBroke = false
         anchor = null
         guard = null
         detonationRequested = false
         explodedAt = 0L
         pearlThrown = false
         complete = false
+        anchorFollowUpFinished = false
     }
 
     private fun actionReady(now: Long): Boolean =
@@ -247,6 +313,9 @@ internal object CrystalAura2Combos : MinecraftShortcuts {
 
     private const val NANOS_PER_MS = 1_000_000L
     private const val SWORD_REACH = 3.0
+    private const val LIFT_THRESHOLD = 0.035
+    private const val LIFT_CONFIRMATION_MS = 150L
     private const val AIM_TOLERANCE = 1.0f
     private const val MAX_ANCHOR_CHARGE = 4
+    private const val MIN_ANCHOR_FOLLOW_UP_MS = 1500L
 }
