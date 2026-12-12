@@ -873,5 +873,5 @@
   "liquidbounce.module.music.description": "A NetEase Cloud Music player built into the client.",
   "liquidbounce.module.targetHUD.description": "Shows the target's health and information while attacking.",
   "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",
-  "liquidbounce.module.voidRescue.description": "Rescues you from dangerous falls with blocks, pearls, or Freeze."
+  "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls."
 }

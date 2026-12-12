@@ -127,8 +127,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "Replenish" to "自动补充",
     "ReportHelper" to "举报助手",
     "SmartEat" to "智能进食",
-    "VoidRescue" to "虚空自救",
-    "VoidPearl" to "虚空自救",
+    "VoidPearl" to "虚空珍珠自救",
     "PearlTeleport" to "珍珠定点传送",
 
     "Minimap" to "小地图",

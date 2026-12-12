@@ -177,10 +177,10 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoRotateSet
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoSlotSet
 import net.ccbluex.liquidbounce.features.module.modules.player.ModulePearlTeleport
 import net.ccbluex.liquidbounce.features.module.modules.player.ModulePotionSpoof
-import net.ccbluex.liquidbounce.features.module.modules.player.ModuleVoidRescue
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReplenish
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleSmartEat
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleVoidPearl
 import net.ccbluex.liquidbounce.features.module.modules.player.antivoid.ModuleAntiVoid
 import net.ccbluex.liquidbounce.features.module.modules.player.autobuff.ModuleAutoBuff
 import net.ccbluex.liquidbounce.features.module.modules.player.autodeposit.ModuleAutoDeposit
@@ -655,7 +655,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSmartEat,
             ModuleReplenish,
             ModulePotionSpoof,
-            ModuleVoidRescue.INSTANCE,
+            ModuleVoidPearl.INSTANCE,
             ModuleAutoTotem.INSTANCE,
             ModulePearlTeleport,
 
