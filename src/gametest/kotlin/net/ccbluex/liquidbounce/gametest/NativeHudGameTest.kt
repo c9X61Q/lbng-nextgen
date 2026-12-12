@@ -20,6 +20,7 @@ package net.ccbluex.liquidbounce.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.SingleplayerGameTest
+import net.ccbluex.liquidbounce.config.types.RangedValue
 import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
 import net.ccbluex.liquidbounce.features.hud.HudArraylist
@@ -88,6 +89,10 @@ class NativeHudGameTest : SingleplayerGameTest({
 
         check(client { !HudKeybinds.collapsed }) { "The compact keybind pane disappeared" }
         check(client { HudKeybinds.lastHeight > 0f }) { "The keybind pane has no content-derived height" }
+
+        // The shipped HUD is small on purpose: 0.7 of the theme's own zoom, not its full size.
+        val defaultScale = client { (ModuleHud.settings.getValue("Scale") as RangedValue<*>).get() as Float }
+        check(abs(defaultScale - 0.7f) < 0.001f) { "The HUD must ship at 0.7 scale, not $defaultScale" }
 
         val scaleTwo = client {
             HudArraylist.panelBottom * it.window.guiScale to HudKeybinds.lastHeight * it.window.guiScale
