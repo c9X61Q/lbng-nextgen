@@ -872,7 +872,7 @@
   "liquidbounce.module.viewModel.description": "Adjusts the position of items in first person.",
   "liquidbounce.module.music.description": "A NetEase Cloud Music player built into the client.",
   "liquidbounce.module.targetHUD.description": "Shows the target's health and information while attacking.",
-  "liquidbounce.module.autoGapple.description": "Eats a golden apple below the health threshold. In multiplayer, uses an apple already in either hand.",
+  "liquidbounce.module.autoGapple.description": "Eats a golden apple below the health threshold.",
   "liquidbounce.module.autoGapple.health.description": "Start eating below this amount of health, measured in HP.",
   "liquidbounce.module.autoGapple.fullSilent.description": "Hide local eating animations, sounds and particles. The ArrayList still shows progress.",
   "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",

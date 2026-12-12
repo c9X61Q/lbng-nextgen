@@ -360,7 +360,7 @@ public abstract class MixinLocalPlayer extends MixinPlayer implements LocalPlaye
     @ModifyExpressionValue(method = "isSlowDueToUsingItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
     private boolean hookSprintAffectStart(boolean original) {
         if (ModuleNoSlow.INSTANCE.getRunning()
-            || ModuleAutoGapple.INSTANCE.usesSingleplayerEatingControls((LocalPlayer) (Object) this)) {
+            || ModuleAutoGapple.INSTANCE.isSilentlyEating((LocalPlayer) (Object) this)) {
             return false;
         }
 
@@ -369,7 +369,7 @@ public abstract class MixinLocalPlayer extends MixinPlayer implements LocalPlaye
 
     @ModifyExpressionValue(method = "modifyInput", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
     private boolean liquidbounce$preserveMovementDuringAutoGapple(boolean original) {
-        return original && !ModuleAutoGapple.INSTANCE.usesSingleplayerEatingControls((LocalPlayer) (Object) this);
+        return original && !ModuleAutoGapple.INSTANCE.isSilentlyEating((LocalPlayer) (Object) this);
     }
 
     @Inject(method = "playSound", at = @At("HEAD"), cancellable = true)

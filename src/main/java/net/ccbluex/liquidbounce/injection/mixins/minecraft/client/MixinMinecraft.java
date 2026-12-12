@@ -401,7 +401,7 @@ public abstract class MixinMinecraft {
     @ModifyExpressionValue(method = "continueAttack", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
     private boolean injectMultiActionsBreakingWhileUsing(boolean original) {
         return original && !ModuleMultiActions.mayBreakWhileUsing()
-            && !ModuleAutoGapple.INSTANCE.usesSingleplayerOffhandControls(this.player);
+            && !ModuleAutoGapple.INSTANCE.isSilentlyEatingFromOffhand(this.player);
     }
 
     @ModifyExpressionValue(method = "startUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;isDestroying()Z"))
@@ -456,7 +456,7 @@ public abstract class MixinMinecraft {
     @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z", ordinal = 0))
     private boolean injectMultiActionsAttackingWhileUsingAndEnforcedBlockingState(boolean isUsingItem) {
         var autoGapple = ModuleAutoGapple.INSTANCE;
-        if (isUsingItem && autoGapple.usesSingleplayerEatingControls(this.player)) {
+        if (isUsingItem && autoGapple.isSilentlyEating(this.player)) {
             return false;
         }
         if (isUsingItem) {
@@ -480,7 +480,7 @@ public abstract class MixinMinecraft {
 
     @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z", ordinal = 1))
     private boolean liquidbounce$allowHeldPlacementDuringOffhandGapple(boolean original) {
-        return original && !ModuleAutoGapple.INSTANCE.usesSingleplayerOffhandControls(this.player);
+        return original && !ModuleAutoGapple.INSTANCE.isSilentlyEatingFromOffhand(this.player);
     }
 
     @WrapWithCondition(method = "tick", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;missTime:I", ordinal = 0, opcode = Opcodes.PUTFIELD))

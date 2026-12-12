@@ -48,11 +48,7 @@ public final class ModuleAutoGapple extends ClientModule {
     private ModuleAutoGapple() {
         super("AutoGapple", ModuleCategories.PLAYER);
         on(GameTickEvent.class, event -> tick());
-        on(MouseScrollInHotbarEvent.class, event -> {
-            if (isPrivateSingleplayer()) {
-                yieldToPlayer(getMc().player);
-            }
-        });
+        on(MouseScrollInHotbarEvent.class, event -> yieldToPlayer(getMc().player));
         on(WorldChangeEvent.class, event -> {
             finish(null);
             retryDelay = 0;
@@ -65,14 +61,13 @@ public final class ModuleAutoGapple extends ClientModule {
         }
 
         LocalPlayer player = getPlayer();
-        boolean singleplayer = isPrivateSingleplayer();
         if (consumption != null) {
             if (!isEating(player)) {
                 finish(player);
-            } else if (singleplayer && (getMc().gui.screen() != null
+            } else if (getMc().gui.screen() != null
                 || player.getInventory().getSelectedSlot() != consumption.visibleSlot()
                 || consumption.silent() && consumption.slot().getHotbarIndex() != null
-                    && !SilentHotbar.INSTANCE.isSlotModifiedBy(this))) {
+                    && !SilentHotbar.INSTANCE.isSlotModifiedBy(this)) {
                 yieldToPlayer(player);
             }
             return;
@@ -87,28 +82,24 @@ public final class ModuleAutoGapple extends ClientModule {
             return;
         }
 
-        HotbarItemSlot slot = findApple(player, Items.GOLDEN_APPLE, singleplayer);
+        HotbarItemSlot slot = findApple(Items.GOLDEN_APPLE);
         if (slot == null) {
-            slot = findApple(player, Items.ENCHANTED_GOLDEN_APPLE, singleplayer);
+            slot = findApple(Items.ENCHANTED_GOLDEN_APPLE);
         }
         if (slot != null) {
-            startEating(player, slot, singleplayer);
+            startEating(player, slot);
         }
     }
 
-    private static HotbarItemSlot findApple(LocalPlayer player, Item apple, boolean singleplayer) {
+    private static HotbarItemSlot findApple(Item apple) {
         HotbarItemSlot offhand = HotbarItemSlot.OFFHAND;
         if (offhand.getItemStack().is(apple)) {
             return offhand;
         }
-        if (singleplayer) {
-            return SlotsKt.findClosestSlot(Slots.OffhandWithHotbar, apple);
-        }
-        HotbarItemSlot selected = HotbarItemSlot.of(player.getInventory().getSelectedSlot());
-        return selected.getItemStack().is(apple) ? selected : null;
+        return SlotsKt.findClosestSlot(Slots.OffhandWithHotbar, apple);
     }
 
-    private void startEating(LocalPlayer player, HotbarItemSlot slot, boolean singleplayer) {
+    private void startEating(LocalPlayer player, HotbarItemSlot slot) {
         var gameMode = getMc().gameMode;
         if (gameMode == null || SilentHotbar.INSTANCE.isSlotModified()) {
             return;
@@ -119,7 +110,7 @@ public final class ModuleAutoGapple extends ClientModule {
         var inventory = player.getInventory();
         int previousSlot = -1;
         Integer appleSlot = slot.getHotbarIndex();
-        if (singleplayer && appleSlot != null) {
+        if (appleSlot != null) {
             if (silentUse) {
                 if (!SilentHotbar.INSTANCE.selectSlotSilently(this, slot, stack.getUseDuration(player) + 2)) {
                     return;
@@ -147,21 +138,12 @@ public final class ModuleAutoGapple extends ClientModule {
             && player.getUseItem().is(consumption.apple());
     }
 
-    public boolean usesSingleplayerEatingControls(LocalPlayer player) {
-        return isSilentlyEating(player) && isPrivateSingleplayer();
-    }
-
     public boolean isSilentlyEating(LocalPlayer player) {
         return isEating(player) && consumption.silent();
     }
 
-    public boolean usesSingleplayerOffhandControls(LocalPlayer player) {
-        return usesSingleplayerEatingControls(player) && player.getUsedItemHand() == InteractionHand.OFF_HAND;
-    }
-
-    private boolean isPrivateSingleplayer() {
-        var server = getMc().getSingleplayerServer();
-        return server != null && !server.isPublished();
+    public boolean isSilentlyEatingFromOffhand(LocalPlayer player) {
+        return isSilentlyEating(player) && player.getUsedItemHand() == InteractionHand.OFF_HAND;
     }
 
     public ItemStack visibleMainHand(LocalPlayer player, ItemStack fallback) {
@@ -199,7 +181,7 @@ public final class ModuleAutoGapple extends ClientModule {
 
     /** Called before vanilla consumes the player's queued clicks. */
     public void yieldForManualInput(LocalPlayer player) {
-        if (usesSingleplayerEatingControls(player) && hasManualInput(player, player.getUsedItemHand() == InteractionHand.OFF_HAND)) {
+        if (isSilentlyEating(player) && hasManualInput(player, player.getUsedItemHand() == InteractionHand.OFF_HAND)) {
             yieldToPlayer(player);
         }
     }
