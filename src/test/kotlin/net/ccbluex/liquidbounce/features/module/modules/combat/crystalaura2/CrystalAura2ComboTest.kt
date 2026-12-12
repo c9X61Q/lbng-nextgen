@@ -36,11 +36,11 @@ class CrystalAura2ComboTest {
 
     @Test
     fun `combo has a configurable 500 ms default budget`() {
-        val budget = ModuleCrystalAura2.Combo.containedValues.firstOrNull { it.name == "MaxDuration" }
+        val budget = ModuleCrystalAura2.INSTANCE.Combo.containedValues.firstOrNull { it.name == "MaxDuration" }
 
         assertTrue(budget != null, "Combo.MaxDuration is missing")
         assertEquals("500", budget.get().toString())
-        val configured = ModuleCrystalAura2.Combo.containedValues
+        val configured = ModuleCrystalAura2.INSTANCE.Combo.containedValues
             .first { it.name == "MaxDuration" }
         assertEquals("500", configured.get().toString())
     }

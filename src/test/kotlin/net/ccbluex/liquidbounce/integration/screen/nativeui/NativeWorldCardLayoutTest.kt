@@ -44,7 +44,7 @@ class NativeWorldCardLayoutTest {
     }
 
     @Test
-    fun `closing compacts the row and reopening appends in opening order`() {
+    fun `closing preserves placed cards and reopening appends in opening order`() {
         val layout = WorldCardLayout()
         layout.setVisible("Combat", true)
         layout.setVisible("Movement", true)
@@ -53,11 +53,11 @@ class NativeWorldCardLayoutTest {
         assertTrue(layout.setVisible("Movement", false))
         assertFalse(layout.setVisible("Movement", false))
         assertEquals(listOf(SEARCH_CARD, "Combat", "Render"), layout.cards())
-        assertEquals(1, layout.slotOf("Render"))
+        assertEquals(-2, layout.slotOf("Render"))
 
         layout.setVisible("Movement", true)
         assertEquals(listOf(SEARCH_CARD, "Combat", "Render", "Movement"), layout.cards())
-        assertEquals(-2, layout.slotOf("Movement"))
+        assertEquals(1, layout.slotOf("Movement"))
         assertFalse(layout.setVisible("Movement", true))
     }
 }

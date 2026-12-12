@@ -58,6 +58,14 @@ class OriginalClickGuiLayoutTest {
     }
 
     @Test
+    fun `panel order follows interaction rather than expansion`() {
+        val main = OriginalPanelState(SEARCH_CARD, 0).apply { expanded = true }
+        val category = OriginalPanelState("Combat", 1).apply { zIndex = 1 }
+
+        assertEquals(listOf(main, category), originalPanelOrder(listOf(category, main)))
+    }
+
+    @Test
     fun `search selection wraps in both directions`() {
         assertEquals(2, originalSearchSelection(0, 3, -1))
         assertEquals(0, originalSearchSelection(2, 3, 1))

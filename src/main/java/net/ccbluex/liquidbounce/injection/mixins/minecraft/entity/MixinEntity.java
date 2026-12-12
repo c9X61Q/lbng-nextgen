@@ -73,6 +73,8 @@ public abstract class MixinEntity {
 
     @Shadow public abstract float getYRot();
 
+    @Shadow public abstract float getXRot();
+
     @Unique
     protected boolean liquid_bounce$isClientPlayer() {
         return (Object) this == Minecraft.getInstance().player;

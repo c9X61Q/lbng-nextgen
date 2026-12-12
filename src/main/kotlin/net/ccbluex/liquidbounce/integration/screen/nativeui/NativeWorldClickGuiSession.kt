@@ -27,14 +27,19 @@ import net.ccbluex.liquidbounce.event.events.WorldRenderEvent
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
+import net.ccbluex.liquidbounce.render.FontManager
+import net.ccbluex.liquidbounce.render.engine.GlassBackdrop
 import net.ccbluex.liquidbounce.render.withPositionRelativeToCamera
 import net.ccbluex.liquidbounce.render.withPush
 import net.ccbluex.liquidbounce.utils.client.mc
+import net.ccbluex.liquidbounce.utils.raytracing.hasLineOfSight
+import net.ccbluex.liquidbounce.utils.text.asPlainText
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.tan
 
@@ -105,8 +110,8 @@ internal class WorldCard(val category: String) {
     /** Zero for main; negative columns are to its left and positive columns to its right. */
     var layoutSlot: Int = 0
 
-    /** `true` while the crosshair is over this card. */
-    var hovered = false
+    /** Soft focus of the glass and header, animated independently of the world anchor. */
+    var focus = 0f
 
     /** Design-space pointer on this card, or `null` when the crosshair misses it. */
     var cursor: Pair<Float, Float>? = null
@@ -140,6 +145,10 @@ internal class NativeWorldClickGuiSession(
 
     val cards = LinkedHashMap<String, WorldCard>()
     private val layout = WorldCardLayout()
+    private val textMeasurements = TextMeasurementCache { text, scale ->
+        val font = FontManager.FONT_RENDERER
+        font.getStringWidth(text.asPlainText(), font.scaleToVanillaFont * scale)
+    }
 
     /** `true` while the crosshair points at a card. */
     var hovering: Boolean = false
@@ -178,6 +187,7 @@ internal class NativeWorldClickGuiSession(
         // now instead of the one it had one frame ago.
         updateAim(event)
         tickDrag()
+        GlassBackdrop.prepare()
         renderCards(event, deltaSeconds)
     }
 
@@ -252,7 +262,7 @@ internal class NativeWorldClickGuiSession(
         reflowCategories()
     }
 
-    /** Keeps the visible categories beside main with no vacant cells after one of them closes. */
+    /** Places only new cards; changing Main never moves a card the player is already reading or dragging. */
     private fun reflowCategories() {
         val main = cards.getValue(SEARCH_CARD)
         val normal = normalOf(main.yawDegrees)
@@ -260,7 +270,12 @@ internal class NativeWorldClickGuiSession(
         val unit = main.worldHeight / main.designHeight.coerceAtLeast(1f)
         layout.cards().drop(1).forEach { category ->
             val slot = layout.slotOf(category) ?: return@forEach
-            val card = cards.getOrPut(category) { WorldCard(category) }
+            if (category in cards) {
+                cards.getValue(category).layoutSlot = slot
+                return@forEach
+            }
+            val card = WorldCard(category)
+            cards[category] = card
             val size = screen.worldDesignSize(category)
             card.designWidth = size.first
             card.designHeight = size.second
@@ -307,10 +322,12 @@ internal class NativeWorldClickGuiSession(
     private fun renderCards(event: WorldRenderEvent, deltaSeconds: Float) {
         val camera = mc.gameRenderer.mainCamera()
         val eye = camera.position()
-        val time = System.currentTimeMillis()
+        val canvas = WorldCardCanvas(event.environment, textMeasurements)
 
         cards.values.forEach { card ->
             card.appear = (card.appear + deltaSeconds * APPEAR_SPEED).coerceAtMost(1f)
+            val targetFocus = if (card === hoveredCard || card === dragging) 1f else 0f
+            card.focus += (targetFocus - card.focus) * (1f - exp(-FOCUS_RATE * deltaSeconds))
             val previousHeight = card.designHeight.coerceAtLeast(1f)
             val previousUnit = card.worldHeight / previousHeight
             val size = screen.worldDesignSize(card.category)
@@ -350,11 +367,10 @@ internal class NativeWorldClickGuiSession(
                     // what put the row under the crosshair one or two rows away from the row a click toggled.
                     poseStack.translate(-card.designWidth / 2f, -card.designHeight / 2f, 0f)
 
-                    val canvas = WorldCardCanvas(this@withPositionRelativeToCamera)
                     canvas.decorativeDetails = frontality > 0.75f
                     // The back of the pane is seen through its own thickness, so it is dimmer than the face.
                     val side = if (backside) BACKSIDE_OPACITY else 1f
-                    screen.paintWorldCard(canvas, card.category, card.cursor, card.appear * side, time)
+                    screen.paintWorldCard(canvas, card.category, card.cursor, card.appear * side, card.focus)
                     canvas.flush()
                 }
             }
@@ -369,11 +385,12 @@ internal class NativeWorldClickGuiSession(
      */
     @Suppress("CognitiveComplexMethod")
     private fun updateAim(event: WorldRenderEvent) {
+        hoveredCard?.cursor = null
+        hoveredCard = null
+        hovering = false
         aimOverride?.let { (category, point) ->
-            cards.values.forEach { it.cursor = null; it.hovered = false }
             cards[category]?.let {
                 it.cursor = point
-                it.hovered = true
                 hoveredCard = it
                 hovering = true
             }
@@ -386,8 +403,8 @@ internal class NativeWorldClickGuiSession(
         val direction = Vec3(forward.x().toDouble(), forward.y().toDouble(), forward.z().toDouble()).normalize()
 
         var best: WorldCard? = null
+        var bestPoint: Pair<Float, Float>? = null
         var bestDistance = Double.MAX_VALUE
-        cards.values.forEach { it.cursor = null; it.hovered = false }
 
         cards.values.forEach { card ->
             if (card.appear < 0.5f) return@forEach
@@ -413,19 +430,20 @@ internal class NativeWorldClickGuiSession(
             val localY = local.y
             if (abs(localX) > halfWidth || abs(localY) > halfHeight) return@forEach
 
-            val designWidth = designWidthForCard
-            val designHeight = designHeightForCard
+            val x = ((localX + halfWidth) / (2.0 * halfWidth) * designWidthForCard).toFloat()
+            val y = ((1.0 - (localY + halfHeight) / (2.0 * halfHeight)) * designHeightForCard).toFloat()
+            if (!isInsideWorldPanel(x, y, designWidthForCard, designHeightForCard)) return@forEach
             best = card
             bestDistance = distance
-            card.cursor = Pair(
-                ((localX + halfWidth) / (2.0 * halfWidth) * designWidth).toFloat(),
-                ((1.0 - (localY + halfHeight) / (2.0 * halfHeight)) * designHeight).toFloat(),
-            )
-            card.hovered = true
+            bestPoint = x to y
         }
 
-        hoveredCard = best
-        hovering = best != null
+        val card = best ?: return
+        val cameraEntity = mc.cameraEntity ?: return
+        if (!hasLineOfSight(eye, eye.add(direction.scale(bestDistance)), cameraEntity)) return
+        card.cursor = bestPoint
+        hoveredCard = card
+        hovering = true
     }
 
     /**
@@ -550,6 +568,7 @@ internal class NativeWorldClickGuiSession(
 
         /** Fade-in rate of a newly placed card, in units of full opacity per second. */
         const val APPEAR_SPEED = 6f
+        const val FOCUS_RATE = 13f
 
         /** A header has to be held this long before it starts moving the card, so a click is still just a click. */
         const val DRAG_START_MILLIS = 180L

@@ -26,6 +26,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.ccbluex.liquidbounce.event.EventManager;
 import net.ccbluex.liquidbounce.event.EventState;
 import net.ccbluex.liquidbounce.event.events.*;
+import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2;
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModulePortalMenu;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleEntityControl;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoPush;
@@ -411,6 +412,15 @@ public abstract class MixinLocalPlayer extends MixinPlayer implements LocalPlaye
         // Prevent rotation changes when free cam is active, unless a rotation is being set via the rotation manager
         return (!ModuleFreeCam.INSTANCE.getRunning() ||
                 RotationManager.INSTANCE.getCurrentRotation() != null) && bl4;
+    }
+
+    @ModifyVariable(method = "sendPosition", at = @At("STORE"), name = "move")
+    private boolean hookInteractionPositionUpdates(boolean move) {
+        Rotation serverRotation = RotationManager.INSTANCE.getServerRotation();
+        return move || (ModuleCrystalAura2.INSTANCE.getRunning() && ModuleCrystalAura2.silentRotation()
+            && ModuleCrystalAura2.consumeInteractionPositionUpdate(
+            serverRotation.yaw() != getYRot() || serverRotation.pitch() != getXRot()
+        ));
     }
 
     @ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;canStartSprinting()Z"))

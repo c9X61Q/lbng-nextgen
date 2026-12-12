@@ -18,6 +18,7 @@
  */
 package net.ccbluex.liquidbounce.gametest
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
@@ -25,6 +26,7 @@ import net.ccbluex.liquidbounce.features.hud.HudArraylist
 import net.ccbluex.liquidbounce.features.hud.HudKeybinds
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.ModuleManager
+import net.ccbluex.liquidbounce.utils.input.InputBind
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext
 import java.awt.image.BufferedImage
 import java.io.File
@@ -32,10 +34,7 @@ import javax.imageio.ImageIO
 import kotlin.math.abs
 
 /**
- * The native HUD draws itself over the game, in the same glass material as the interface.
- *
- * The web HUD is a browser surface; this one has to reach the frame on its own, so the check is the one that matters
- * for a native overlay: turn it on, and the pixels of the top-right corner change while the world stays playable.
+ * All three matte HUD components reach the game frame and scale with the Minecraft GUI.
  */
 class NativeHudGameTest : SingleplayerGameTest({
     val y = origin.y
@@ -46,14 +45,20 @@ class NativeHudGameTest : SingleplayerGameTest({
     client { it.options.guiScale().set(2) }
     context.input.resizeWindow(1280, 720)
     ticks(20)
+    val modules = client { listOf("InventoryMove", "FullBright", "Sprint").map { checkNotNull(ModuleManager[it]) } }
+    val oldModules = client { modules.associateWith { it.enabled } }
+    val oldHud = client { ModuleHud.enabled }
+    val freeCam = client { checkNotNull(ModuleManager["FreeCam"]) }
+    val oldFreeCamBind = client { freeCam.bind }
 
     // The vanilla HUD stays on: F1 hides everything, including the native HUD, so the test keeps it visible.
     try {
         // Enough running modules that the arraylist has rows, and a notification to put a card on screen.
         client {
-            ModuleManager.filter { !it.hidden && it.notActivatable.not() }
-                .take(6)
-                .forEach { it.enabled = true }
+            ModuleHud.enabled = false
+            modules.forEach { it.enabled = true }
+            freeCam.bindValue.set(InputBind(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_F),
+                oldFreeCamBind.action, setOf(InputBind.Modifier.CONTROL)))
         }
         ticks(10)
         val before = ImageIO.read(context.takeScreenshot("native-hud-off").toFile())
@@ -61,13 +66,14 @@ class NativeHudGameTest : SingleplayerGameTest({
         client {
             ModuleHud.enabled = true
             EventManager.callEvent(
-                NotificationEvent("NativeHud", "Liquid glass over the world", NotificationEvent.Severity.INFO),
+                NotificationEvent("Profile changed", "Default profile", NotificationEvent.Severity.INFO),
             )
+            EventManager.callEvent(NotificationEvent("", "FullBright", NotificationEvent.Severity.ENABLED))
         }
         // Keep the notification alive for this frame; the scaling screenshots below may outlive its duration.
         ticks(20)
         val after = ImageIO.read(context.takeScreenshot("native-hud-on").toFile())
-        ImageIO.write(after, "png", File("../../reports/hud/original-hud.png").apply { parentFile.mkdirs() })
+        ImageIO.write(after, "png", File("../../reports/hud/amber-hud.png").apply { parentFile.mkdirs() })
 
         check(differentPixels(before, after) > 500) {
             "The native HUD did not reach the frame"
@@ -78,6 +84,7 @@ class NativeHudGameTest : SingleplayerGameTest({
         check(changedPixelsInLowerRight(before, after) > 100) {
             "The notification did not draw in the lower-right corner"
         }
+        check(changedPixelsInLeftBand(before, after) > 200) { "Keybinds did not draw its panel and keycaps" }
 
         check(client { !HudKeybinds.collapsed }) { "The compact keybind pane disappeared" }
         check(client { HudKeybinds.lastHeight > 0f }) { "The keybind pane has no content-derived height" }
@@ -118,7 +125,12 @@ class NativeHudGameTest : SingleplayerGameTest({
         }
         check(compact.width > 0)
     } finally {
-        client { ModuleHud.enabled = false }
+        client {
+            ModuleHud.enabled = false
+            oldModules.forEach { (module, enabled) -> module.enabled = enabled }
+            freeCam.bindValue.set(oldFreeCamBind)
+            ModuleHud.enabled = oldHud
+        }
     }
 })
 

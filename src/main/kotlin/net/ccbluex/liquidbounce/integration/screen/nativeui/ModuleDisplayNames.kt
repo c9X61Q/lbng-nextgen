@@ -104,6 +104,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "AutoQueue" to "自动排队",
     "AutoRespawn" to "自动重生",
     "AutoShop" to "自动商店",
+    "AutoTotem" to "自动图腾",
     "AutoWalk" to "自动行走",
     "AutoWindCharge" to "自动风弹",
     "Blink" to "闪现",
@@ -125,7 +126,8 @@ internal val MODULE_NAMES_ZH = mapOf(
     "Replenish" to "自动补充",
     "ReportHelper" to "举报助手",
     "SmartEat" to "智能进食",
-    "VoidPearl" to "虚空珍珠自救",
+    "VoidRescue" to "虚空自救",
+    "VoidPearl" to "虚空自救",
     "PearlTeleport" to "珍珠定点传送",
 
     "Minimap" to "小地图",

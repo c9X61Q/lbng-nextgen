@@ -64,7 +64,7 @@ class CrystalAura2TargetTest {
     @Test
     fun `players switch controls players only`() {
         val tracker = tracker()
-        tracker.selectTargetsForTest(targetPlayers = false, targetMonsters = true)
+        tracker.selectTargetsForTest(false, true)
 
         val kinds = tracker.enemyKindsForTest()
         assertFalse(Targets.PLAYERS in kinds, "Turning Players off left players targetable")
@@ -74,7 +74,7 @@ class CrystalAura2TargetTest {
     @Test
     fun `monsters switch controls monsters only`() {
         val tracker = tracker()
-        tracker.selectTargetsForTest(targetPlayers = true, targetMonsters = false)
+        tracker.selectTargetsForTest(true, false)
 
         val kinds = tracker.enemyKindsForTest()
         assertTrue(Targets.PLAYERS in kinds, "Turning Monsters off also removed players")
@@ -85,7 +85,7 @@ class CrystalAura2TargetTest {
     @Test
     fun `both switches off leaves no enemy kind`() {
         val tracker = tracker()
-        tracker.selectTargetsForTest(targetPlayers = false, targetMonsters = false)
+        tracker.selectTargetsForTest(false, false)
         assertEquals(emptySet(), tracker.enemyKindsForTest() - Targets.INVISIBLE)
     }
 }

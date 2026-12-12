@@ -115,4 +115,14 @@ class ClickGuiMainRowsTest {
             "scrolling to the end left the list at $lastBottom in a band ending at ${layout.viewportBottom}",
         )
     }
+
+    @Test
+    fun `flat client section has room for a heading and its last row scrolls into view`() {
+        for (height in heights) {
+            val layout = ClickGuiMainRows.solve(height, rows, sectionAfter = categories)
+            val lastCategoryBottom = layout.rowY(categories - 1, 0f) + layout.rowHeight
+            assertEquals(ClickGuiMainRows.SECTION_GAP, layout.rowY(categories, 0f) - lastCategoryBottom)
+            assertTrue(layout.rowY(rows - 1, layout.scrollMax) + layout.rowHeight <= layout.viewportBottom)
+        }
+    }
 }

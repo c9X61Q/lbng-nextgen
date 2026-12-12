@@ -67,6 +67,9 @@ internal class OriginalPanelState(
     }
 }
 
+internal fun originalPanelOrder(panels: List<OriginalPanelState>): List<OriginalPanelState> =
+    panels.sortedBy { it.zIndex }
+
 internal data class OriginalSearchGeometry(
     val left: Float,
     val top: Float,

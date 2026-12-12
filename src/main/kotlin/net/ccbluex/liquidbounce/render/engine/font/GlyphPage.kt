@@ -181,17 +181,6 @@ abstract class GlyphPage {
 
             atlasGraphics.dispose()
 
-            // Coverage becomes a distance field, cell by cell. This is what makes the glyphs scale: a coverage
-            // bitmap drawn smaller than it was rasterised turns its thin strokes into grey, while the zero crossing
-            // of a distance field stays the outline at any size and the shader can draw a crisp edge on it.
-            for (pendingGlyph in glyphsToRender) {
-                if (pendingGlyph.glyphMetrics.isWhitespace) continue
-                val location = pendingGlyph.atlasLocation
-                val dimension = pendingGlyph.atlasDimension
-                GlyphDistanceField.writeInto(
-                    atlas, location.x, location.y, dimension.width, dimension.height,
-                )
-            }
         }
 
         private fun renderGlyphOnAtlas(pendingGlyph: PendingGlyph, atlasGraphics: Graphics2D) {

@@ -612,3 +612,10 @@ tasks.named<Jar>("sourcesJar") {
 tasks.named("build") {
     dependsOn("copyZipInclude")
 }
+
+// Fast local iteration: compile and package the client without Detekt, ABI checks, tests or sources.
+tasks.register("buildFast") {
+    group = "build"
+    description = "Builds the client JAR without checks or sources for local iteration."
+    dependsOn("jar", "copyZipInclude")
+}

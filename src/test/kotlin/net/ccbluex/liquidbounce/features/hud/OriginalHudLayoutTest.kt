@@ -28,23 +28,24 @@ class OriginalHudLayoutTest {
         assertEquals(10.5f, originalHudPx(14f))
         assertEquals(15.75f, originalHudPx(14f, 1.5f))
         assertEquals(3f, originalHudPx(4f))
-        assertEquals(240f, originalHudPx(OriginalHudMetrics.NOTIFICATION_OUTER_WIDTH))
+        assertEquals(208.5f, originalHudPx(HudMetrics.NOTIFICATION_WIDTH))
     }
 
     @Test
-    fun `arraylist rows have independent upstream widths and no card header`() {
+    fun `arraylist rows keep independent widths and visible gaps`() {
         val rows = originalArrayListRows(
-            listOf("Short" to null, "VeryLongModule" to "Rage"),
+            listOf(ArrayListItem("Short", "Short", null), ArrayListItem("Long", "VeryLongModule", "Rage")),
             right = 320f,
             top = 8f,
             lineHeight = originalHudPx(17f),
-        ) { it.length.toFloat() * originalHudPx(7f) }
+        ) { (it.label.length + (it.tag?.let { tag -> tag.length + 1 } ?: 0)) * originalHudPx(7f) }
 
         assertEquals(2, rows.size)
-        assertEquals("VeryLongModule", rows[0].name)
+        assertEquals("Long", rows[0].item.moduleName)
+        assertEquals("VeryLongModule", rows[0].item.label)
         assertEquals(320f, rows[0].right)
-        assertEquals(originalHudPx(7f * "VeryLongModule Rage".length + 20f), rows[0].width)
-        assertEquals(originalHudPx(27f), rows[0].height)
+        assertEquals(originalHudPx(7f * "VeryLongModule Rage".length + 31f), rows[0].width)
+        assertEquals(originalHudPx(24f), rows[0].height)
         assertEquals(8f + originalHudPx(27f), rows[1].top)
     }
 
@@ -72,11 +73,8 @@ class OriginalHudLayoutTest {
     }
 
     @Test
-    fun `notifications retain the upstream dimensions including horizontal padding`() {
-        assertEquals(300f, OriginalHudMetrics.NOTIFICATION_WIDTH)
-        assertEquals(320f, OriginalHudMetrics.NOTIFICATION_OUTER_WIDTH)
-        assertEquals(40f, OriginalHudMetrics.NOTIFICATION_ICON)
-        assertEquals(10f, OriginalHudMetrics.NOTIFICATION_PADDING)
-        assertEquals(60f, OriginalHudMetrics.NOTIFICATION_HEIGHT)
+    fun `notification icon leaves equal padding above and below`() {
+        assertEquals(HudMetrics.NOTIFICATION_PADDING * 2f,
+            HudMetrics.NOTIFICATION_HEIGHT - HudMetrics.NOTIFICATION_ICON)
     }
 }

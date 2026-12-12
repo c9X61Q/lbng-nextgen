@@ -47,6 +47,17 @@ void main() {
     float density = clamp(vStrokeWidth, 0.0, 1.0);
     vec3 tint = vColor.rgb;
     float topLight = 1.0 - vUv.y;
+    vec2 screenUv = gl_FragCoord.xy / ScreenSize;
+
+#ifdef WORLD_FROSTED_GLASS
+    // A steady matte veil: bleed a little of the terrain's hue through the blur and keep bright skies readable.
+    vec3 scene = texture(Sampler0, screenUv).rgb;
+    float luminance = dot(scene, vec3(0.2126, 0.7152, 0.0722));
+    vec3 softened = mix(vec3(luminance), scene, 0.57);
+    float bodyStrength = clamp(float(vParameters.y) / 100.0, 0.0, 1.0);
+    vec3 color = mix(softened * mix(0.65, 0.47, density), tint, bodyStrength);
+    color += vec3(0.018 * topLight);
+#else
     float bodyStrength = clamp(float(vParameters.y) / 100.0, 0.0, 1.0);
 
     // Refraction.
@@ -67,7 +78,6 @@ void main() {
     float amount = bezel * 1.35 * profile;
     vec2 bend = normal * amount / ScreenSize;
 
-    vec2 screenUv = gl_FragCoord.xy / ScreenSize;
     vec3 scene = texture(Sampler0, screenUv).rgb;
     if (profile > 0.001) {
         // Chromatic dispersion: a few percent of the bend per channel, red furthest out. Wider spread reads as a
@@ -112,6 +122,7 @@ void main() {
     float specular = coeff * 0.30 * (0.45 + 0.55 * density);
 
     vec3 color = body + vec3(pool + bounce + specular);
+#endif
 
     float alpha = vColor.a * mask * ColorModulator.a;
     if (alpha <= 0.001) {

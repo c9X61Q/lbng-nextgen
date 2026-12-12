@@ -13,7 +13,6 @@ package net.ccbluex.liquidbounce.integration.screen.nativeui
 /** Opening order and grid columns of the cards in one world-space ClickGUI session. */
 internal class WorldCardLayout {
     private val openCategories = linkedMapOf<String, Int>()
-    private var nextOpeningOrder = 1
 
     fun cards(): List<String> = listOf(SEARCH_CARD) + openCategories.keys
 
@@ -21,7 +20,13 @@ internal class WorldCardLayout {
         if (category == SEARCH_CARD) return false
         if (visible) {
             if (category in openCategories) return false
-            openCategories[category] = nextOpeningOrder++
+            var candidate = 1
+            var slot = -1
+            while (slot in openCategories.values) {
+                candidate++
+                slot = if (candidate % 2 == 1) -((candidate + 1) / 2) else candidate / 2
+            }
+            openCategories[category] = slot
         } else {
             if (openCategories.remove(category) == null) return false
         }
@@ -31,13 +36,6 @@ internal class WorldCardLayout {
     fun slotOf(category: String): Int? {
         if (category == SEARCH_CARD) return 0
         if (category !in openCategories) return null
-        // Slots describe the visible row, not a permanent opening number. Closing a card therefore compacts both
-        // sides instead of leaving an empty cell between main and the remaining categories.
-        val visibleOrder = openCategories.entries.sortedBy { it.value }.indexOfFirst { it.key == category } + 1
-        return if (visibleOrder % 2 == 1) {
-            -((visibleOrder + 1) / 2)
-        } else {
-            visibleOrder / 2
-        }
+        return openCategories[category]
     }
 }

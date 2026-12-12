@@ -30,6 +30,8 @@ package net.ccbluex.liquidbounce.integration.screen.nativeui
  * doubled GUI scale, a stretched card at 1080p - can be checked without a window.
  */
 internal object ClickGuiMainRows {
+    const val SECTION_GAP = 28f
+    private const val FLAT_TOP = 108f
 
     /** Height of a row. Fixed: the rows scroll inside the card instead of changing their spacing. */
     const val ROW_HEIGHT = 25f
@@ -55,12 +57,14 @@ internal object ClickGuiMainRows {
         val viewportTop: Float,
         val viewportBottom: Float,
         val contentHeight: Float,
+        private val sectionAfter: Int?,
     ) {
         /** How far the rows must scroll to reach the last one; `0` when they all fit. */
         val scrollMax: Float get() = (contentHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
 
         /** Design-space y of row [index] with [scroll] applied. */
-        fun rowY(index: Int, scroll: Float): Float = viewportTop - scroll + index * rowHeight
+        fun rowY(index: Int, scroll: Float): Float = viewportTop - scroll + index * rowHeight +
+            if (sectionAfter != null && index >= sectionAfter) SECTION_GAP else 0f
     }
 
     /**
@@ -70,18 +74,23 @@ internal object ClickGuiMainRows {
      * A list is as tall as it is long, so the interface card is given this height instead - never more than the
      * window allows, in which case it scrolls.
      */
-    fun naturalHeight(rowCount: Int): Float =
-        TOP + HEADER + rowCount.coerceAtLeast(1) * ROW_HEIGHT + BOTTOM_SPACE
+    fun naturalHeight(rowCount: Int, sectionAfter: Int? = null): Float =
+        headingTop(sectionAfter) + HEADER + contentHeight(rowCount, sectionAfter) + BOTTOM_SPACE
 
-    fun solve(cardHeight: Float, rowCount: Int): Layout {
-        val rows = rowCount.coerceAtLeast(1)
+    fun solve(cardHeight: Float, rowCount: Int, sectionAfter: Int? = null): Layout {
         // Rows keep their spacing at every card height; a card that cannot show them all scrolls, which is what keeps
         // a switch from moving under a pointer aimed at it, and the list from changing rhythm with the window.
         // The heading needs one row's worth of room under it to be worth drawing; on a card that short it moves up
         // instead of pushing the band off the bottom, where nothing could be pressed.
-        val top = TOP.coerceAtMost((cardHeight - HEADER - BOTTOM_SPACE - ROW_HEIGHT).coerceAtLeast(0f))
+        val top = headingTop(sectionAfter)
+            .coerceAtMost((cardHeight - HEADER - BOTTOM_SPACE - ROW_HEIGHT).coerceAtLeast(0f))
         val bandTop = top + HEADER
         val bandBottom = cardHeight - BOTTOM_SPACE
-        return Layout(top, ROW_HEIGHT, bandTop, bandBottom, rows * ROW_HEIGHT)
+        return Layout(top, ROW_HEIGHT, bandTop, bandBottom, contentHeight(rowCount, sectionAfter), sectionAfter)
     }
+
+    private fun headingTop(sectionAfter: Int?) = if (sectionAfter == null) TOP else FLAT_TOP
+
+    private fun contentHeight(rowCount: Int, sectionAfter: Int?) =
+        rowCount.coerceAtLeast(1) * ROW_HEIGHT + if (sectionAfter == null) 0f else SECTION_GAP
 }

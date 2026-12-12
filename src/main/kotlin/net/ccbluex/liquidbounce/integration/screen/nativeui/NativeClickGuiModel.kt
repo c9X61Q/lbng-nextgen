@@ -102,6 +102,42 @@ fun matchesModuleQuery(name: String, aliases: List<String>, description: String?
         description?.contains(normalized, ignoreCase = true) == true
 }
 
+internal class TextMeasurementCache(
+    private val capacity: Int = 2048,
+    private val measure: (String, Float) -> Float,
+) {
+    private data class Key(val text: String, val scale: Float)
+
+    private val widths = object : LinkedHashMap<Key, Float>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Float>) = size > capacity
+    }
+
+    fun width(text: String, scale: Float): Float {
+        if (text.isEmpty()) return 0f
+        val key = Key(text, scale)
+        widths[key]?.let { return it }
+        return measure(text, scale).also { widths[key] = it }
+    }
+}
+
+internal inline fun forEachVisibleCardRow(
+    count: Int,
+    rowHeight: Float,
+    scroll: Float,
+    viewportHeight: Float,
+    draw: (index: Int, top: Float) -> Unit,
+) {
+    require(rowHeight > 0f)
+    val top = OriginalClickGuiMetrics.HEADER_HEIGHT
+    val first = ((scroll / rowHeight).toInt() - 1).coerceAtLeast(0)
+    var y = top + first * rowHeight - scroll
+    for (index in first until count) {
+        if (y >= top + viewportHeight) break
+        if (y + rowHeight >= top) draw(index, y)
+        y += rowHeight
+    }
+}
+
 fun flattenValueRows(root: ValueGroup): List<Value<*>> {
     val rows = mutableListOf<Value<*>>()
 

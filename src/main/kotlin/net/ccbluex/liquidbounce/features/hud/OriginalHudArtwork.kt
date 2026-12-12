@@ -10,9 +10,6 @@
  */
 package net.ccbluex.liquidbounce.features.hud
 
-import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleUiTheme
-import net.ccbluex.liquidbounce.render.drawQuad
-import net.ccbluex.liquidbounce.render.drawRoundedRect
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.clientLogger
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -51,26 +48,18 @@ internal fun HudPaint.artwork(
     textured(left, top, left + width, top + height, texture.textureSetup, tint)
 }
 
-/** Only the two left corners of an ArrayList row are rounded, as in the theme's CSS. */
-internal fun HudPaint.arrayListSurface(
-    left: Float,
-    top: Float,
-    right: Float,
-    bottom: Float,
-    tint: Color4b,
-    border: Color4b,
-) {
-    val radius = px(4f)
-    val borderWidth = px(4f)
-    graphics.drawRoundedRect(left, top, right, bottom, radius, tint)
-    graphics.drawQuad(right - radius, top, right, bottom, tint)
-    graphics.drawRoundedRect(left, top, left + radius * 2f, bottom, radius, border)
-    graphics.drawQuad(left + radius, top, left + borderWidth, bottom, border)
-    graphics.drawQuad(left + borderWidth, top, right - radius, bottom, tint)
-}
-
-internal object OriginalHudPalette {
-    val panel = SimpleUiTheme.sidebar
-    val secondaryPanel = Color4b(0x80000000.toInt())
-    val dimmed = SimpleUiTheme.secondary
+internal object AmberHudPalette {
+    val PANEL = Color4b(0xFF232622.toInt())
+    val BORDER = Color4b(0xFF44463E.toInt())
+    val CHIP = Color4b(0xFF31332D.toInt())
+    val TEXT = Color4b(0xFFF0EDE4.toInt())
+    val MUTED_TEXT = Color4b(0xFFB6B6A9.toInt())
+    val STATE_OFF = Color4b(0xFF75796F.toInt())
+    val AMBER = Color4b(0xFFEFC282.toInt())
+    val AMBER_CHIP = Color4b(0xFF463B2D.toInt())
+    val AMBER_BORDER = Color4b(0xFF786144.toInt())
+    val GREEN = Color4b(0xFFA8CCAD.toInt())
+    val GREEN_CHIP = Color4b(0xFF32453A.toInt())
+    val CORAL = Color4b(0xFFF4B0A1.toInt())
+    val CORAL_CHIP = Color4b(0xFF4D3431.toInt())
 }

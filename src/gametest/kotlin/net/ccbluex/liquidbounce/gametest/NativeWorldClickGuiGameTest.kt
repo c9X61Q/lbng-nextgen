@@ -16,6 +16,7 @@ import net.ccbluex.liquidbounce.additions.`liquidbounce$isMouseGrabbed`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenPress`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenRelease`
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTracers
 import net.ccbluex.liquidbounce.integration.screen.nativeui.CLIENT_SETTINGS_PANEL
@@ -24,6 +25,7 @@ import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldClickGuiG
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldClickGuiSession
 import net.ccbluex.liquidbounce.integration.screen.nativeui.OriginalClickGuiMetrics
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SEARCH_CARD
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.settingsTagOf
 import net.ccbluex.liquidbounce.utils.input.InputBind
 import net.minecraft.client.input.CharacterEvent
@@ -54,6 +56,22 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
     try {
         val plain = ImageIO.read(context.takeScreenshot("native-world-clickgui-off").toFile())
         client {
+            ModuleClickGui.nativeWorldSpace = false
+            it.gui.setScreen(SimpleClickGuiScreen())
+        }
+        ticks(5)
+        val flat = ImageIO.read(context.takeScreenshot("native-flat-clickgui-world").toFile())
+        ImageIO.write(flat, "png", File("../../reports/clickgui/original-flat-world.png").apply { parentFile.mkdirs() })
+        val flatBrightness = backdropBrightnessRatio(plain, flat)
+        check(flatBrightness in 0.55..0.65) {
+            "The flat ClickGUI backdrop is not black at 40% opacity: brightness ratio $flatBrightness"
+        }
+        val flatDetail = backdropDetailRatio(plain, flat)
+        check(flatDetail < 0.75) { "The flat ClickGUI backdrop is not blurred: detail ratio $flatDetail" }
+        client { it.gui.setScreen(null) }
+        ticks(3)
+
+        client {
             oldPanelStates.keys.forEach { ModuleClickGui.setCategoryVisible(it, false) }
             ModuleClickGui.nativeWorldSpace = true
             it.gui.setScreen(NativeClickGuiScreen())
@@ -64,14 +82,30 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
             NativeWorldClickGuiGameTestHook.sessionOf(client { it.gui.screen() as NativeClickGuiScreen })
 
         val world = ImageIO.read(context.takeScreenshot("native-world-clickgui-world").toFile())
-        ImageIO.write(world, "png", File("../../reports/clickgui/original-world.png").apply { parentFile.mkdirs() })
+        ImageIO.write(world, "png", File("../../reports/clickgui/spatial-main.png").apply { parentFile.mkdirs() })
+        val worldBrightness = backdropBrightnessRatio(plain, world)
+        check(worldBrightness in 0.90..1.10) {
+            "Worldspace must not inherit the flat backdrop dimming: brightness ratio $worldBrightness"
+        }
         check(differentWorldPixels(plain, world) > 1_000) { "The world-space ClickGUI did not reach the world frame" }
-        check(originalAccentPixels(world) > 10) { "The world cards are not using the original #4677FF accent" }
+        val glassDetail = mainGlassDetailRatio(plain, world)
+        check(glassDetail < 0.65) { "The world texture is still sharp inside the frosted glass: $glassDetail" }
         check(client { session().cards.keys.toList() } == listOf(SEARCH_CARD)) {
             "World mode must start with Main only: ${client { session().cards.keys }}"
         }
         check(client { session().cards.getValue(SEARCH_CARD).designWidth } == OriginalClickGuiMetrics.PANEL_WIDTH) {
             "Main does not use the original panel width"
+        }
+        check(client { session().hoveredCard?.category == SEARCH_CARD }) {
+            "Pointing at the visible glass did not focus Main"
+        }
+        run("setblock 0 ${y + 1} 2 minecraft:stone")
+        ticks(4)
+        check(client { session().hoveredCard == null }) { "A block hiding the card did not clear its focus" }
+        run("setblock 0 ${y + 1} 2 minecraft:air")
+        ticks(4)
+        check(client { session().hoveredCard?.category == SEARCH_CARD }) {
+            "The card did not regain focus when the block was removed"
         }
         client {
             ModuleClickGui.setCategoryVisible("Combat", true)
@@ -98,6 +132,25 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
 
         client {
             val screen = it.gui.screen() as NativeClickGuiScreen
+            check(!screen.capturesKeyboard) { "World search started focused before the field was clicked" }
+            screen.charTyped(CharacterEvent('x'.code))
+            check(!screen.capturesKeyboard) { "An unfocused keystroke activated world search" }
+            check(screen.searchTextForTest().isEmpty()) { "An unfocused keystroke changed the search text" }
+        }
+        client { session().aimOverride = SEARCH_CARD to (20f to 60f) }
+        ticks(2)
+        client {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            it.mouseHandler.`liquidbounce$simulateScreenPress`(screen.width / 2.0, screen.height / 2.0,
+                InputConstants.MOUSE_BUTTON_LEFT)
+            it.mouseHandler.`liquidbounce$simulateScreenRelease`()
+        }
+        ticks(2)
+        check(client { (it.gui.screen() as NativeClickGuiScreen).capturesKeyboard }) {
+            "Clicking the world search field did not focus it"
+        }
+        client {
+            val screen = it.gui.screen() as NativeClickGuiScreen
             screen.charTyped(CharacterEvent('a'.code))
         }
         ticks(3)
@@ -109,6 +162,11 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
             screen.worldScroll(SEARCH_CARD, -1.0) to (screen.mainScrollForTest() > before)
         }
         check(scrolled.first && scrolled.second) { "The world search results cannot scroll" }
+        input.pressKey(InputConstants.KEY_ESCAPE)
+        ticks(2)
+        check(client { !(it.gui.screen() as NativeClickGuiScreen).capturesKeyboard }) {
+            "Escape did not leave world search"
+        }
         repeat(2) { input.pressKey(InputConstants.KEY_ESCAPE) }
         ticks(2)
 
@@ -132,10 +190,12 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
             "A left click on the painted module row did not toggle it ($beforeToggle -> $afterToggle)"
         }
 
+        client { session().aimOverride = "Combat" to (222f to 57f) }
+        ticks(2)
         client {
             val screen = it.gui.screen() as NativeClickGuiScreen
             it.mouseHandler.`liquidbounce$simulateScreenPress`(screen.width / 2.0, screen.height / 2.0,
-                InputConstants.MOUSE_BUTTON_RIGHT)
+                InputConstants.MOUSE_BUTTON_LEFT)
             it.mouseHandler.`liquidbounce$simulateScreenRelease`()
         }
         ticks(4)
@@ -143,8 +203,44 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
             (it.gui.screen() as NativeClickGuiScreen).firstVisibleModule("Combat")?.let(::settingsTagOf)
         }
         check(settingsTag != null && client { session().cards.containsKey(settingsTag) }) {
-            "Right-clicking a module did not create its independent settings panel"
+            "Clicking the detail control did not create the module's settings panel"
         }
+        run("fill -11 ${y + 2} 9 11 ${y + 3} 9 minecraft:cyan_terracotta")
+        run("fill -11 ${y + 4} 9 11 ${y + 4} 9 minecraft:orange_terracotta")
+        ticks(6)
+        val workspace = ImageIO.read(context.takeScreenshot("spatial-clickgui-workspace").toFile())
+        ImageIO.write(workspace, "png", File("../../reports/clickgui/spatial-workspace.png"))
+        run("fill -11 ${y + 2} 9 11 ${y + 4} 9 minecraft:air")
+
+        // Main's first category switch occupies this same local y. The click must stay on Combat's module row.
+        client { session().aimOverride = "Combat" to (100f to 159f) }
+        ticks(2)
+        val settingsBeforeOverlapClick = client { session().cards.keys.toSet() }
+        client {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            it.mouseHandler.`liquidbounce$simulateScreenPress`(screen.width / 2.0, screen.height / 2.0,
+                InputConstants.MOUSE_BUTTON_RIGHT)
+            it.mouseHandler.`liquidbounce$simulateScreenRelease`()
+        }
+        ticks(3)
+        check(client { session().cards.keys.any { it.startsWith("settings:") && it !in settingsBeforeOverlapClick } }) {
+            "Main's hit regions swallowed a module right-click at an overlapping local position"
+        }
+        val enabledBeforeOverlapClick = client {
+            ModuleManager.filter { it.category.tag == "Combat" }.associate { it.name to it.enabled }
+        }
+        client {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            it.mouseHandler.`liquidbounce$simulateScreenPress`(screen.width / 2.0, screen.height / 2.0,
+                InputConstants.MOUSE_BUTTON_LEFT)
+            it.mouseHandler.`liquidbounce$simulateScreenRelease`()
+        }
+        ticks(3)
+        check(client {
+            session().cards.containsKey("Combat") &&
+                ModuleManager.filter { it.category.tag == "Combat" }
+                    .associate { it.name to it.enabled } != enabledBeforeOverlapClick
+        }) { "A module click activated Main's category switch instead of the module" }
 
         client { session().aimOverride = SEARCH_CARD to (100f to 20f) }
         ticks(2)
@@ -173,6 +269,27 @@ class NativeWorldClickGuiGameTest : SingleplayerGameTest({
         client { session().push("Combat", 1.0f) }
         val radiusAfter = client { session().cards.getValue("Combat").orbitRadius }
         check(radiusAfter > radiusBefore) { "Pushing a panel did not move it away" }
+
+        client {
+            val screen = it.gui.screen() as NativeClickGuiScreen
+            screen.setCategoryVisible("Movement", true)
+            screen.setCategoryVisible("Render", true)
+        }
+        ticks(4)
+        val placedCards = client {
+            session().cards.filterKeys { it != "Combat" }.mapValues { (_, card) -> card.centre() }
+        }
+        repeat(4) {
+            client {
+                val screen = it.gui.screen() as NativeClickGuiScreen
+                screen.setCategoryVisible("Combat", false)
+                screen.setCategoryVisible("Combat", true)
+            }
+            ticks(2)
+        }
+        check(client {
+            placedCards.all { (tag, position) -> session().cards[tag]?.centre() == position }
+        }) { "Repeated Main switches moved an already placed world card" }
 
         check(client { it.mouseHandler.`liquidbounce$isMouseGrabbed`() }) {
             "World mode must keep the mouse grabbed for crosshair interaction"
@@ -253,16 +370,50 @@ private fun differentWorldPixels(first: BufferedImage, second: BufferedImage): I
     return count
 }
 
-private fun originalAccentPixels(image: BufferedImage): Int {
-    var count = 0
-    for (y in 0 until image.height) {
-        for (x in 0 until image.width) {
-            val rgb = image.getRGB(x, y)
-            val r = rgb shr 16 and 0xFF
-            val g = rgb shr 8 and 0xFF
-            val b = rgb and 0xFF
-            if (abs(r - 0x46) < 8 && abs(g - 0x77) < 8 && abs(b - 0xFF) < 8) count++
+private fun backdropBrightnessRatio(before: BufferedImage, after: BufferedImage): Double {
+    require(before.width == after.width && before.height == after.height)
+    var beforeSum = 0.0
+    var afterSum = 0.0
+    forEachBackdropPixel(before) { x, y ->
+        beforeSum += luminance(before.getRGB(x, y))
+        afterSum += luminance(after.getRGB(x, y))
+    }
+    return afterSum / beforeSum
+}
+
+private fun backdropDetailRatio(before: BufferedImage, after: BufferedImage): Double {
+    require(before.width == after.width && before.height == after.height)
+    var beforeDetail = 0.0
+    var afterDetail = 0.0
+    for (y in 8 until before.height * 2 / 3) {
+        for (x in before.width * 3 / 4 until before.width - 9) {
+            beforeDetail += abs(luminance(before.getRGB(x, y)) - luminance(before.getRGB(x + 1, y)))
+            afterDetail += abs(luminance(after.getRGB(x, y)) - luminance(after.getRGB(x + 1, y)))
         }
     }
-    return count
+    return afterDetail / beforeDetail
+}
+
+private inline fun forEachBackdropPixel(image: BufferedImage, action: (Int, Int) -> Unit) {
+    for (y in 8 until image.height * 2 / 3) {
+        for (x in image.width * 3 / 4 until image.width - 8) {
+            action(x, y)
+        }
+    }
+}
+
+private fun luminance(rgb: Int): Double =
+    (rgb shr 16 and 0xFF) * 0.299 + (rgb shr 8 and 0xFF) * 0.587 + (rgb and 0xFF) * 0.114
+
+private fun mainGlassDetailRatio(before: BufferedImage, after: BufferedImage): Double {
+    var beforeDetail = 0.0
+    var afterDetail = 0.0
+    // The patch between the search field and Main's category heading.
+    for (y in before.height * 24 / 100 until before.height * 27 / 100) {
+        for (x in before.width * 46 / 100 until before.width * 54 / 100) {
+            beforeDetail += abs(luminance(before.getRGB(x, y)) - luminance(before.getRGB(x + 1, y)))
+            afterDetail += abs(luminance(after.getRGB(x, y)) - luminance(after.getRGB(x + 1, y)))
+        }
+    }
+    return afterDetail / beforeDetail
 }

@@ -38,17 +38,26 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import net.ccbluex.liquidbounce.integration.screen.nativeui.FlatClickGuiColors as FlatColors
+import net.ccbluex.liquidbounce.integration.screen.nativeui.WorldClickGuiStyle as WorldStyle
 
-/** Original LiquidBounce floating panels, shared by the flat interface and world-space placement. */
+internal data class CardRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width get() = right - left
+    fun contains(x: Float, y: Float) = x >= left && x <= right && y >= top && y <= bottom
+}
+
+internal data class ActionRegion(val panel: String, val id: String, val rect: CardRect)
+
+internal fun actionAt(regions: List<ActionRegion>, panel: String, x: Float, y: Float): ActionRegion? =
+    regions.firstOrNull { it.panel == panel && it.rect.contains(x, y) }
+
+private typealias Rect = CardRect
+
+/** ClickGUI workspace, shared by the flat interface and world-space placement. */
 @Suppress(
     "LargeClass", "TooManyFunctions", "CognitiveComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount",
 )
 open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Screen("LiquidBounce".asPlainText()) {
-    private data class Rect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
-        val width get() = right - left
-        fun contains(x: Float, y: Float) = x >= left && x <= right && y >= top && y <= bottom
-    }
-
     private data class ValueRegion(
         val panel: String,
         val value: Value<*>,
@@ -56,10 +65,14 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val control: Rect,
         val owner: ClientModule? = null,
     )
-    private data class ActionRegion(val id: String, val rect: Rect)
     private data class SliderDrag(val value: Value<*>, val handle: RangeHandle, val left: Float, val width: Float)
     private data class PanelDrag(val panel: OriginalPanelState, val grabX: Float, val grabY: Float)
-    private data class MainRow(val id: String, val label: String, val on: Boolean? = null)
+    private data class MainRow(
+        val id: String,
+        val label: String,
+        val on: Boolean? = null,
+        val categoryTag: String? = null,
+    )
 
     private val renderer = NativeGuiRenderer()
     private val search = TextEditorState()
@@ -72,6 +85,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         expanded = true
     }
     private val modules = ModuleManager.filter { !it.hidden }
+    private val modulesByCategory = modules.groupBy { it.category.tag }
     private val actions = listOf("english", "chinese", "positions", "pet", "music", "world")
 
     private var filteredModules = emptyList<ClientModule>()
@@ -100,6 +114,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private var designWidth = 1280f
     private var designHeight = 720f
     private var zCounter = 0
+    private var hoveredPanel: OriginalPanelState? = null
     private var tooltip: String? = null
     private var tooltipX = 0f
     private var tooltipY = 0f
@@ -111,6 +126,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private val worldChoicePopups = HashMap<String, ChoicePopup>()
     private val worldChoiceCloseOnSelect = HashMap<String, Boolean>()
     private var paintingWorld = false
+    private var worldOpacity = 1f
+    private var worldFocus = 0f
     private val activeValueRegions: ArrayList<ValueRegion>
         get() = if (paintingWorld) worldValueRegions else valueRegions
     private val activeActionRegions: ArrayList<ActionRegion>
@@ -177,6 +194,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         }
         pointerX = mouseX / uiScale
         pointerY = mouseY / uiScale
+        hoveredPanel = panelAt(pointerX, pointerY)
         valueRegions.clear()
         actionRegions.clear()
         tooltip = null
@@ -226,9 +244,16 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             return
         }
         val title = if (panel.tag == CLIENT_SETTINGS_PANEL) ui(Strings.SETTINGS) else categoryName(panel.tag)
-        canvas.originalPanelChrome(panel, title, contentHeight(panel))
+        val contentHeight = contentHeight(panel)
+        if (paintingWorld) {
+            canvas.worldPanelChrome(panel, title, contentHeight, panel.tag, worldOpacity, worldFocus)
+        } else {
+            canvas.flatPanelChrome(panel, title, contentHeight, hoveredPanel == panel)
+        }
         if (!panel.expanded) return
-        canvas.clip(0f, 40f, panel.width, panel.height(contentHeight(panel))) {
+        val inset = if (paintingWorld) 9f else 0f
+        val bottomInset = if (paintingWorld) 4f else 0f
+        canvas.clip(inset, 40f, panel.width - inset, panel.height(contentHeight) - bottomInset) {
             if (panel.tag == CLIENT_SETTINGS_PANEL) {
                 drawClientSettings(canvas, panel, originX, originY)
             } else {
@@ -238,44 +263,105 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun drawModules(canvas: CardCanvas, panel: OriginalPanelState, originX: Float, originY: Float) {
+        val panelModules = modulesByCategory[panel.tag].orEmpty()
+        if (paintingWorld) {
+            forEachVisibleCardRow(panelModules.size, MODULE_ROW, panel.scroll,
+                OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT) { index, rowTop ->
+                drawWorldModuleRow(canvas, panel, panelModules[index], rowTop, originX, originY)
+            }
+            return
+        }
+        val bottom = 40f + OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT
         var y = 40f - panel.scroll
-        modules.filter { it.category.tag == panel.tag }.forEach { module ->
+        panelModules.forEach { module ->
             val rowTop = y
-            val hovered = pointerX >= originX && pointerX <= originX + panel.width &&
-                pointerY >= originY + rowTop && pointerY <= originY + rowTop + 34f
-            if (hovered) {
-                canvas.quad(0f, rowTop, panel.width, rowTop + 34f, SimpleUiTheme.hover)
-                tooltip = module.description.get().orEmpty() + module.aliases.takeIf { it.isNotEmpty() }
-                    ?.let { aliases -> " (aka ${aliases.joinToString(", ")})" }.orEmpty()
-                tooltipX = originX + panel.width + 20f
-                tooltipY = originY + rowTop + 17f
-                if (tooltipX + 320f > designWidth) tooltipX = originX - 320f
+            if (rowTop + MODULE_ROW > 40f && rowTop < bottom) {
+                drawModuleRow(canvas, panel, module, rowTop, originX, originY)
             }
-            if (module == highlightedModule) {
-                canvas.roundedRect(1f, rowTop + 1f, panel.width - 3f, rowTop + 33f, 0f,
-                    Color4b.TRANSPARENT, outline = SimpleUiTheme.accent, outlineWidth = 2f)
-            }
-            canvas.text(moduleDisplayName(module.name), panel.width / 2f, rowTop + 11f,
-                if (module.enabled) SimpleUiTheme.accent else SimpleUiTheme.secondary,
-                1.5f, panel.width - 48f, CardTextAlign.CENTER)
-            if (hasSettings(module)) {
-                canvas.originalExpandArrow(220f, rowTop + 12f, module in expandedModules)
-            }
-            y += 34f
-            if (module in expandedModules && !paintingWorld) {
+            y += MODULE_ROW
+            if (module in expandedModules) {
                 val settings = settingsOf(module)
                 val height = settingsHeight(settings)
-                canvas.quad(0f, y, panel.width, y + height, SimpleUiTheme.settingsBody)
-                canvas.quad(0f, y, 4f, y + height, SimpleUiTheme.accent)
-                var settingY = y
-                settings.forEach { value ->
-                    drawSetting(canvas, panel, value, 7f, settingY, panel.width - 18f,
-                        originX, originY, module)
-                    settingY += settingHeight(value)
+                if (y + height > 40f && y < bottom) {
+                    canvas.roundedRect(9f, y, panel.width - 10f, y + height, 5f, FlatColors.input,
+                        outline = FlatColors.border)
+                    var settingY = y
+                    settings.forEach { value ->
+                        val heightOfSetting = settingHeight(value)
+                        if (settingY + heightOfSetting > 40f && settingY < bottom) {
+                            drawSetting(canvas, panel, value, 14f, settingY, panel.width - 32f,
+                                originX, originY, module)
+                        }
+                        settingY += heightOfSetting
+                    }
                 }
                 y += height
             }
         }
+    }
+
+    private fun drawModuleRow(
+        canvas: CardCanvas,
+        panel: OriginalPanelState,
+        module: ClientModule,
+        rowTop: Float,
+        originX: Float,
+        originY: Float,
+    ) {
+        val hovered = hoveredPanel == panel &&
+            pointerX >= originX && pointerX <= originX + panel.width &&
+            pointerY >= originY + maxOf(40f, rowTop) &&
+            pointerY < originY + min(40f + OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT, rowTop + MODULE_ROW)
+        val expanded = module in expandedModules
+        val selected = module == highlightedModule || expanded
+        val fill = when {
+            selected -> FlatColors.selected
+            hovered -> FlatColors.hover
+            else -> FlatColors.row
+        }
+        canvas.roundedRect(9f, rowTop + 3f, panel.width - 10f, rowTop + MODULE_ROW - 2f, 5f, fill,
+            outline = if (selected) FlatColors.activeBorder else Color4b.TRANSPARENT)
+        if (selected) canvas.roundedRect(10f, rowTop + 8f, 12f, rowTop + 26f, 1f, FlatColors.accent)
+        if (hovered) {
+            tooltip = module.description.get().orEmpty() + module.aliases.takeIf { it.isNotEmpty() }
+                ?.let { aliases -> " (aka ${aliases.joinToString(", ")})" }.orEmpty()
+            tooltipX = originX + panel.width + 20f
+            tooltipY = originY + rowTop + 17f
+            if (tooltipX + 320f > designWidth) tooltipX = originX - 320f
+        }
+        canvas.text(moduleDisplayName(module.name), 16f, rowTop + 10f,
+            if (selected) FlatColors.accent else FlatColors.text, 1.6f, panel.width - 90f)
+        if (!module.disableActivation) {
+            canvas.flatSwitch(panel.width - 69f, rowTop + 11f, module.enabled)
+        }
+        if (hasSettings(module)) {
+            canvas.flatChevron(panel.width - 30f, rowTop + 13f, expanded)
+        }
+    }
+
+    private fun drawWorldModuleRow(
+        canvas: CardCanvas,
+        panel: OriginalPanelState,
+        module: ClientModule,
+        rowTop: Float,
+        originX: Float,
+        originY: Float,
+    ) {
+        val hovered = pointerX in originX..(originX + panel.width) &&
+            pointerY in (originY + rowTop)..(originY + rowTop + MODULE_ROW)
+        val selected = module == highlightedModule || module == expandedModule
+        val fill = when {
+            selected -> WorldStyle.selected
+            hovered -> WorldStyle.hover
+            else -> WorldStyle.field.fade(0.55f)
+        }
+        canvas.roundedRect(11f, rowTop + 3f, panel.width - 11f, rowTop + MODULE_ROW - 3f, 11f,
+            fill.fade(worldOpacity))
+        canvas.text(moduleDisplayName(module.name), 20f, rowTop + 10f,
+            (if (module.enabled || selected) WorldStyle.text else WorldStyle.secondary).fade(worldOpacity),
+            1.55f, panel.width - 91f)
+        if (!module.disableActivation) canvas.worldSwitch(panel.width - 70f, rowTop + 10f, module.enabled, worldOpacity)
+        if (hasSettings(module)) canvas.worldChevron(panel.width - 29f, rowTop + 13f, worldOpacity)
     }
 
     private fun drawClientSettings(
@@ -298,10 +384,18 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                     "WorldSpace: ${if (isWorldMode) "On" else "Off"}"
                 }
             }
-            canvas.roundedRect(7f, y + 3f, panel.width - 11f, y + 30f, 3f, SimpleUiTheme.accent)
-            canvas.text(label, panel.width / 2f - 2f, y + 11f, SimpleUiTheme.text,
-                0.9f, panel.width - 38f, CardTextAlign.CENTER)
-            activeActionRegions += ActionRegion(id, Rect(originX + 7f, originY + y + 3f,
+            if (paintingWorld) {
+                val hovered = pointerY in (y + 3f)..(y + 30f)
+                canvas.roundedRect(11f, y + 3f, panel.width - 11f, y + 30f, 12f,
+                    (if (hovered) WorldStyle.hover else WorldStyle.field).fade(worldOpacity))
+                canvas.text(label, 20f, y + 10f, WorldStyle.text.fade(worldOpacity), 1.4f, panel.width - 56f)
+                canvas.worldChevron(panel.width - 31f, y + 12f, worldOpacity)
+            } else {
+                canvas.roundedRect(7f, y + 3f, panel.width - 11f, y + 30f, 5f, FlatColors.row)
+                canvas.text(label, 16f, y + 11f, FlatColors.text, 1.25f, panel.width - 54f)
+                canvas.flatChevron(panel.width - 34f, y + 12f, false)
+            }
+            activeActionRegions += ActionRegion(panel.tag, id, Rect(originX + if (paintingWorld) 11f else 7f, originY + y + 3f,
                 originX + panel.width - 11f, originY + y + 30f))
             y += 34f
         }
@@ -322,35 +416,57 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         originY: Float,
         owner: ClientModule? = null,
     ) {
-        val color = if (value.isImmutable) SimpleUiTheme.muted else SimpleUiTheme.text
+        val color = if (paintingWorld) {
+            (if (value.isImmutable) WorldStyle.muted else WorldStyle.text).fade(worldOpacity)
+        } else {
+            if (value.isImmutable) FlatColors.muted else FlatColors.text
+        }
+        val accent = if (paintingWorld) WorldStyle.accent.fade(worldOpacity) else FlatColors.accent
         val row = Rect(originX + left, originY + y, originX + left + width,
             originY + y + settingHeight(value))
         when {
             value is ToggleableValueGroup || value.valueType == ValueType.BOOLEAN -> {
                 val enabled = if (value is ToggleableValueGroup) value.enabled else value.get() == true
-                canvas.originalSwitch(left, y + 8f, enabled)
-                canvas.text(valueDisplayName(value.name), left + 29f, y + 9f, color, 1.25f, width - 29f)
+                if (paintingWorld) {
+                    canvas.text(valueDisplayName(value.name), left + 4f, y + 8f, color, 1.45f, width - 40f)
+                    canvas.worldSwitch(left + width - 27f, y + 7f, enabled, worldOpacity)
+                } else {
+                    canvas.text(valueDisplayName(value.name), left + 4f, y + 8f, color, 1.5f, width - 39f)
+                    canvas.flatSwitch(left + width - 26f, y + 8f, enabled)
+                }
                 activeValueRegions += ValueRegion(panel.tag, value, row, row, owner)
             }
             value.valueType.isSlider -> {
                 canvas.text(valueDisplayName(value.name), left, y + 7f, color, 1.25f, width * 0.62f)
-                canvas.text(formatValueShort(value), left + width, y + 7f, color, 1.25f,
+                canvas.text(formatValueShort(value), left + width, y + 7f, if (paintingWorld) color else accent, 1.25f,
                     width * 0.38f, CardTextAlign.END)
                 val (start, end) = sliderFractions(value)
-                canvas.originalSlider(left, y + 34f, width - 8f, start, end)
+                if (paintingWorld) {
+                    LiquidGlass.rail(canvas, left, left + width - 8f, y + 35f, 3f,
+                        if (value.valueType.isRangeType) start else 0f, end,
+                        WorldStyle.controls, worldOpacity, WorldStyle.accent,
+                        showStartHandle = value.valueType.isRangeType)
+                } else {
+                    canvas.flatSlider(left, y + 34f, width - 8f, start, end, value.valueType.isRangeType)
+                }
                 activeValueRegions += ValueRegion(panel.tag, value, row,
                     Rect(row.left, originY + y + 24f, row.right - 8f, originY + y + 44f), owner)
             }
             isChoiceValue(value) -> {
                 val label = "${valueDisplayName(value.name)} • ${formatValueShort(value)}"
-                canvas.roundedRect(left, y + 4f, left + width, y + 30f, 3f, SimpleUiTheme.accent)
+                canvas.roundedRect(left, y + 4f, left + width, y + 30f, if (paintingWorld) 12f else 5f,
+                    if (paintingWorld) WorldStyle.field.fade(worldOpacity) else FlatColors.row)
                 canvas.text(label, left + 10f, y + 12f, color, 0.98f, width - 38f)
-                canvas.originalExpandArrow(left + width - 18f, y + 12f, popup != null && editingValue == value)
+                if (paintingWorld) {
+                    canvas.worldChevron(left + width - 19f, y + 14f, worldOpacity, vertical = true)
+                } else {
+                    canvas.flatChevron(left + width - 19f, y + 13f, false, vertical = true)
+                }
                 activeValueRegions += ValueRegion(panel.tag, value, row, row, owner)
             }
             value.valueType == ValueType.BIND -> {
                 canvas.roundedRect(left, y + 4f, left + width, y + 30f, 3f,
-                    Color4b.TRANSPARENT, outline = SimpleUiTheme.accent, outlineWidth = 2f)
+                    Color4b.TRANSPARENT, outline = accent, outlineWidth = 1f)
                 val label = if (bindingValue == value) {
                     "Press any key…"
                 } else {
@@ -363,8 +479,9 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                 canvas.text(valueDisplayName(value.name), left, y + 10f, color, 1.25f, width - 100f)
                 canvas.text(formatValueShort(value), left + width - 38f, y + 10f, color,
                     0.8f, 72f, CardTextAlign.END)
-                val swatch = value.get() as? Color4b ?: SimpleUiTheme.accent
-                canvas.roundedRect(left + width - 30f, y + 5f, left + width, y + 28f, 3f, swatch)
+                val swatch = value.get() as? Color4b ?: accent
+                canvas.roundedRect(left + width - 30f, y + 5f, left + width, y + 28f, 3f,
+                    if (paintingWorld) swatch.fade(worldOpacity) else swatch)
                 activeValueRegions += ValueRegion(panel.tag, value, row, row, owner)
             }
             value.valueType == ValueType.CONFIGURABLE -> {
@@ -373,8 +490,10 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             else -> {
                 canvas.text(valueDisplayName(value.name), left, y + 4f, color, 0.98f, width)
                 val text = if (editingValue == value) valueEditor?.text + preedit else formatValue(value)
-                canvas.roundedRect(left, y + 18f, left + width, y + 42f, 3f, SimpleUiTheme.input)
-                canvas.quad(left, y + 40f, left + width, y + 42f, SimpleUiTheme.accent)
+                canvas.roundedRect(left, y + 18f, left + width, y + 42f, 3f,
+                    if (paintingWorld) WorldStyle.field.fade(worldOpacity) else FlatColors.row,
+                    outline = if (paintingWorld && editingValue == value) accent else Color4b.TRANSPARENT)
+                if (!paintingWorld) canvas.quad(left, y + 40f, left + width, y + 42f, accent)
                 canvas.text(text, left + 5f, y + 25f, color, 0.82f, width - 10f)
                 activeValueRegions += ValueRegion(panel.tag, value, row,
                     Rect(row.left, originY + y + 18f, row.right, originY + y + 42f), owner)
@@ -383,19 +502,43 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun drawMainCanvas(canvas: CardCanvas, panel: OriginalPanelState, originX: Float, originY: Float) {
-        val height = panel.height(contentHeight(panel))
-        canvas.originalPanelChrome(panel, ui(Strings.MAIN_CARD), contentHeight(panel))
-        canvas.clip(0f, 40f, panel.width, height) {
-            canvas.roundedRect(10f, 48f, panel.width - 10f, 84f, 5f, SimpleUiTheme.input,
-                outline = if (searchFocused) SimpleUiTheme.accent else SimpleUiTheme.outline)
+        val contentHeight = contentHeight(panel)
+        val height = panel.height(contentHeight)
+        val title = ui(Strings.MAIN_CARD)
+        if (paintingWorld) {
+            canvas.worldPanelChrome(panel, title, contentHeight, SEARCH_CARD, worldOpacity, worldFocus)
+        } else {
+            canvas.flatPanelChrome(panel, title, contentHeight, hoveredPanel == panel)
+        }
+        val inset = if (paintingWorld) 9f else 0f
+        val bottomInset = if (paintingWorld) 4f else 0f
+        canvas.clip(inset, 40f, panel.width - inset, height - bottomInset) {
+            if (paintingWorld) {
+                val searchHovered = pointerY in 48f..84f
+                val fill = if (searchHovered) WorldStyle.hover else WorldStyle.field
+                val outline = if (searchFocused) WorldStyle.accent.fade(worldOpacity) else
+                    WorldStyle.rim.fade(worldOpacity * 0.27f)
+                canvas.roundedRect(11f, 49f, panel.width - 11f, 83f, 17f, fill.fade(worldOpacity), outline = outline)
+                canvas.worldSearchIcon(22f, 60f, worldOpacity)
+            } else {
+                canvas.roundedRect(11f, 48f, panel.width - 11f, 84f, 6f, FlatColors.input,
+                    outline = if (searchFocused) FlatColors.accent else FlatColors.activeBorder)
+                canvas.flatSearchIcon(21f, 60f)
+            }
             val query = when {
                 preedit.isNotEmpty() && valueEditor == null -> search.text + preedit
                 search.text.isEmpty() -> ui(Strings.SEARCH_MODULES)
                 else -> search.text
             }
             val cursor = if (searchFocused && preedit.isEmpty() && Util.getMillis() / 500L % 2L == 0L) "|" else ""
-            canvas.text(query + cursor, 20f, 59f,
-                if (search.text.isEmpty()) SimpleUiTheme.muted else SimpleUiTheme.text, 1.4f, panel.width - 40f)
+            if (paintingWorld) {
+                canvas.text(query + cursor, 43f, 59f,
+                    (if (search.text.isEmpty()) WorldStyle.muted else WorldStyle.text).fade(worldOpacity),
+                    1.55f, panel.width - 65f)
+            } else {
+                canvas.text(query + cursor, 42f, 59f,
+                    if (search.text.isEmpty()) FlatColors.muted else FlatColors.text, 1.6f, panel.width - 62f)
+            }
 
             if (search.text.isNotBlank()) {
                 drawMainSearchResults(canvas, panel)
@@ -406,56 +549,129 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun drawMainSearchResults(canvas: CardCanvas, panel: OriginalPanelState) {
-        canvas.quad(10f, 90f, panel.width - 10f, 92f, SimpleUiTheme.accent)
-        canvas.clip(8f, 94f, panel.width - 8f, panel.height(contentHeight(panel))) {
+        val bottom = panel.height(contentHeight(panel))
+        canvas.clip(8f, if (paintingWorld) 94f else 96f, panel.width - 8f, bottom) {
             if (filteredModules.isEmpty()) {
-                canvas.text(ui(Strings.NO_RESULTS_YET), 16f, 104f, SimpleUiTheme.secondary, 1f, panel.width - 32f)
+                canvas.text(ui(Strings.NO_RESULTS_YET), 16f, 104f,
+                    if (paintingWorld) WorldStyle.secondary.fade(worldOpacity) else FlatColors.secondary,
+                    1f, panel.width - 32f)
                 return@clip
             }
             filteredModules.forEachIndexed { index, module ->
                 val y = 96f + index * 36f - searchScroll
-                if (index == selectedResult) {
-                    canvas.quad(10f, y, panel.width - 12f, y + 34f, SimpleUiTheme.accentSoft)
+                if (y + 36f <= 94f || y >= bottom) return@forEachIndexed
+                val selected = index == selectedResult
+                if (paintingWorld) {
+                    val hovered = pointerY in y..(y + 34f)
+                    val fill = when {
+                        selected -> WorldStyle.selected
+                        hovered -> WorldStyle.hover
+                        else -> WorldStyle.field
+                    }
+                    canvas.roundedRect(11f, y + 2f, panel.width - 11f, y + 34f, 12f, fill.fade(worldOpacity))
+                    canvas.text(moduleDisplayName(module.name), 20f, y + 4f, WorldStyle.text.fade(worldOpacity),
+                        1.45f, panel.width - 69f)
+                    canvas.text(categoryName(module.category.tag), 20f, y + 20f,
+                        WorldStyle.muted.fade(worldOpacity), 1f, panel.width - 69f)
+                    if (!module.disableActivation) {
+                        canvas.worldSwitch(panel.width - 46f, y + 11f, module.enabled, worldOpacity)
+                    }
+                } else {
+                    canvas.roundedRect(10f, y + 1f, panel.width - 10f, y + 34f, 5f,
+                        if (selected) FlatColors.selected else FlatColors.row)
+                    canvas.text(moduleDisplayName(module.name), 18f, y + 5f,
+                        if (selected) FlatColors.accent else FlatColors.text, 1.3f, panel.width - 68f)
+                    canvas.text(categoryName(module.category.tag), 18f, y + 21f,
+                        FlatColors.muted, 0.85f, panel.width - 68f)
+                    if (!module.disableActivation) canvas.flatSwitch(panel.width - 45f, y + 11f, module.enabled)
                 }
-                val textColor = if (module.enabled) SimpleUiTheme.accent else SimpleUiTheme.secondary
-                canvas.text(moduleDisplayName(module.name), 18f, y + 4f, textColor, 1.3f, panel.width - 36f)
-                canvas.text(categoryName(module.category.tag), 18f, y + 21f,
-                    SimpleUiTheme.muted, 0.85f, panel.width - 36f)
             }
         }
     }
 
     private fun drawMainRows(canvas: CardCanvas, panel: OriginalPanelState, originX: Float, originY: Float) {
         val layout = mainRows()
-        canvas.text(ui(Strings.CATEGORIES), 12f, layout.top, SimpleUiTheme.muted, 0.95f, panel.width - 24f)
+        canvas.text(ui(Strings.CATEGORIES), 12f, layout.top,
+            if (paintingWorld) WorldStyle.muted.fade(worldOpacity) else FlatColors.muted, 1.15f, panel.width - 24f)
         canvas.clip(8f, layout.viewportTop, panel.width - 8f, layout.viewportBottom) {
+            if (!paintingWorld) {
+                val sectionTop = layout.rowY(categoryRowCount, mainScroll) - ClickGuiMainRows.SECTION_GAP
+                canvas.quad(12f, sectionTop + 5f, panel.width - 12f, sectionTop + 6f, FlatColors.border)
+                canvas.text(ui(Strings.CLICK_GUI_CLIENT), 12f, sectionTop + 12f,
+                    FlatColors.muted, 1.15f, panel.width - 24f)
+            }
             mainRowEntries().forEachIndexed { index, row ->
                 val y = layout.rowY(index, mainScroll)
-                val hovered = pointerX >= originX + 8f && pointerX <= originX + panel.width - 8f &&
+                if (y + layout.rowHeight <= layout.viewportTop || y >= layout.viewportBottom) {
+                    return@forEachIndexed
+                }
+                val hovered = (paintingWorld || hoveredPanel == panel) &&
+                    pointerX >= originX + 8f && pointerX <= originX + panel.width - 8f &&
                     pointerY >= originY + y && pointerY <= originY + y + layout.rowHeight &&
                     pointerY >= originY + layout.viewportTop && pointerY <= originY + layout.viewportBottom
-                if (hovered) canvas.quad(8f, y, panel.width - 8f, y + layout.rowHeight, SimpleUiTheme.hover)
-                canvas.text(row.label, 14f, y + 7f,
-                    if (row.on == false) SimpleUiTheme.secondary else SimpleUiTheme.text,
-                    1.35f, panel.width - 62f)
-                if (row.on == null) {
-                    canvas.originalExpandArrow(panel.width - 28f, y + 8f, false)
+                if (paintingWorld) {
+                    drawWorldMainRow(canvas, panel.width, row, y, layout.rowHeight, hovered)
                 } else {
-                    canvas.originalSwitch(panel.width - 38f, y + 6f, row.on)
+                    drawFlatMainRow(canvas, panel.width, row, y, layout.rowHeight, hovered)
                 }
-                activeActionRegions += ActionRegion("main:${row.id}", Rect(originX + 8f, originY + y,
+                activeActionRegions += ActionRegion(panel.tag, "main:${row.id}", Rect(originX + 8f, originY + y,
                     originX + panel.width - 8f, originY + y + layout.rowHeight))
             }
         }
     }
 
-    private fun mainRows(): ClickGuiMainRows.Layout =
-        ClickGuiMainRows.solve(mainPanel.height(contentHeight(mainPanel)), mainRowEntries().size)
+    private fun drawWorldMainRow(canvas: CardCanvas, width: Float, row: MainRow, y: Float, height: Float, hovered: Boolean) {
+        val fill = when {
+            hovered -> WorldStyle.hover
+            row.on == true && row.categoryTag != null -> WorldStyle.selected
+            else -> Color4b.TRANSPARENT
+        }
+        canvas.roundedRect(10f, y + 1f, width - 10f, y + height - 1f, (height - 2f) / 2f, fill.fade(worldOpacity))
+        row.categoryTag?.let { tag ->
+            val icon = if (row.on == true) WorldStyle.accent else WorldStyle.secondary
+            originalCategoryIcon(canvas, tag, 16f, y + 4f, icon.fade(worldOpacity))
+        }
+        val textLeft = if (row.categoryTag == null) 17f else 40f
+        canvas.text(row.label, textLeft, y + 6f,
+            (if (row.on == false) WorldStyle.secondary else WorldStyle.text).fade(worldOpacity), 1.55f,
+            width - textLeft - 47f)
+        if (row.on == null) {
+            canvas.worldChevron(width - 30f, y + 8f, worldOpacity)
+        } else {
+            canvas.worldSwitch(width - 45f, y + 6f, row.on, worldOpacity)
+        }
+    }
+
+    private fun drawFlatMainRow(canvas: CardCanvas, width: Float, row: MainRow, y: Float, height: Float, hovered: Boolean) {
+        if (hovered || row.on == true && row.categoryTag != null) {
+            canvas.roundedRect(9f, y + 1f, width - 10f, y + height - 1f, 5f,
+                if (hovered) FlatColors.hover else FlatColors.selected)
+        }
+        row.categoryTag?.let { tag ->
+            originalCategoryIcon(canvas, tag, 15f, y + 4f, if (row.on == true) FlatColors.accent else FlatColors.muted)
+        }
+        val textLeft = if (row.categoryTag == null) 15f else 38f
+        canvas.text(row.label, textLeft, y + 6f,
+            if (row.on == false) FlatColors.secondary else FlatColors.text, 1.55f, width - textLeft - 48f)
+        if (row.on == null) {
+            canvas.flatChevron(width - 32f, y + 8f, false)
+        } else {
+            canvas.flatSwitch(width - 43f, y + 6f, row.on)
+        }
+    }
+
+    private val categoryRowCount: Int get() = categories.size + 1
+    private val mainRowCount: Int get() = categoryRowCount + actions.size
+    private val mainSectionAfter: Int? get() = categoryRowCount.takeUnless { isWorldMode }
+
+    private fun mainRows(): ClickGuiMainRows.Layout = ClickGuiMainRows.solve(
+        mainPanel.height(contentHeight(mainPanel)), mainRowCount, mainSectionAfter,
+    )
 
     private fun mainRowEntries(): List<MainRow> = buildList {
         (categories.map { it.tag } + CLIENT_SETTINGS_PANEL).forEach { tag ->
             val label = if (tag == CLIENT_SETTINGS_PANEL) ui(Strings.SETTINGS) else categoryName(tag)
-            add(MainRow("category:$tag", label, ModuleClickGui.isCategoryVisible(tag)))
+            add(MainRow("category:$tag", label, ModuleClickGui.isCategoryVisible(tag), tag))
         }
         actions.forEach { id ->
             val on = when (id) {
@@ -482,7 +698,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun mainCardHeight(): Float = if (search.text.isBlank()) {
-        ClickGuiMainRows.naturalHeight(mainRowEntries().size)
+        ClickGuiMainRows.naturalHeight(mainRowCount, mainSectionAfter)
     } else {
         40f + 56f + filteredModules.size.coerceAtLeast(1) * 36f + 10f
     }
@@ -493,8 +709,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val shown = canvas.fit(text, 0.9f, 300f)
         val width = canvas.textWidth(shown, 0.9f) + 20f
         val top = tooltipY - 15f
-        canvas.roundedRect(tooltipX, top, tooltipX + width, top + 30f, 5f, SimpleUiTheme.window)
-        canvas.text(shown, tooltipX + 10f, top + 10f, SimpleUiTheme.text, 0.9f, 300f)
+        canvas.roundedRect(tooltipX, top, tooltipX + width, top + 30f, 5f, FlatColors.input, outline = FlatColors.border)
+        canvas.text(shown, tooltipX + 10f, top + 10f, FlatColors.text, 0.9f, 300f)
     }
 
     private fun popupRect(): Rect {
@@ -507,15 +723,15 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val popup = popup ?: return
         val rect = popupRect()
         val canvas = GuiCardCanvas(graphics, renderer)
-        canvas.roundedRect(rect.left, rect.top, rect.right, rect.bottom, 3f, SimpleUiTheme.raised,
-            outline = SimpleUiTheme.accent)
+        canvas.roundedRect(rect.left, rect.top, rect.right, rect.bottom, 5f, FlatColors.panel,
+            outline = FlatColors.activeBorder)
         popupScroll = popupScroll.coerceIn(0f, (popup.entries.size * 25f - (rect.bottom - rect.top - 12f))
             .coerceAtLeast(0f))
         canvas.clip(rect.left, rect.top, rect.right, rect.bottom) {
             popup.entries.forEachIndexed { index, entry ->
                 val y = rect.top + 6f + index * 25f - popupScroll
                 canvas.text(entry.label, rect.left + 8f, y + 6f,
-                    if (entry.isSelected()) SimpleUiTheme.accent else SimpleUiTheme.secondary,
+                    if (entry.isSelected()) FlatColors.accent else FlatColors.secondary,
                     0.98f, rect.width - 16f)
             }
         }
@@ -550,15 +766,16 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         worldActionRegions.clear()
     }
 
-    @Suppress("UNUSED_PARAMETER")
     internal fun paintWorldCard(
         canvas: CardCanvas,
         category: String,
         pointer: Pair<Float, Float>?,
         opacity: Float,
-        time: Long,
+        focus: Float,
     ) {
         paintingWorld = true
+        worldOpacity = opacity
+        worldFocus = focus
         pointerX = pointer?.first ?: -1f
         pointerY = pointer?.second ?: -1f
         try {
@@ -576,8 +793,10 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private fun drawWorldSettings(canvas: CardCanvas, tag: String) {
         val module = moduleOfSettingsTag(tag) ?: return
         val panel = worldAuxPanel(tag)
-        canvas.originalPanelChrome(panel, moduleDisplayName(module.name), worldContentHeight(tag))
-        canvas.clip(0f, 40f, panel.width, panel.height(worldContentHeight(tag))) {
+        val contentHeight = worldContentHeight(tag)
+        canvas.worldPanelChrome(panel, moduleDisplayName(module.name), contentHeight, CLIENT_SETTINGS_PANEL,
+            worldOpacity, worldFocus)
+        canvas.clip(9f, 40f, panel.width - 9f, panel.height(contentHeight) - 4f) {
             var y = 40f - panel.scroll
             settingsOf(module).forEach { value ->
                 drawSetting(canvas, panel, value, 11f, y, panel.width - 22f, 0f, 0f, module)
@@ -589,13 +808,24 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private fun drawWorldChoice(canvas: CardCanvas, tag: String) {
         val popup = worldChoicePopups[tag] ?: return
         val panel = worldAuxPanel(tag)
-        canvas.originalPanelChrome(panel, popup.title, worldContentHeight(tag))
-        canvas.clip(0f, 40f, panel.width, panel.height(worldContentHeight(tag))) {
+        val contentHeight = worldContentHeight(tag)
+        canvas.worldPanelChrome(panel, popup.title, contentHeight, CLIENT_SETTINGS_PANEL, worldOpacity, worldFocus)
+        canvas.clip(9f, 40f, panel.width - 9f, panel.height(contentHeight) - 4f) {
             popup.entries.forEachIndexed { index, entry ->
                 val y = 46f + index * 25f - panel.scroll
-                canvas.text(entry.label, 12f, y,
-                    if (entry.isSelected()) SimpleUiTheme.accent else SimpleUiTheme.secondary,
-                    0.9f, panel.width - 24f)
+                val selected = entry.isSelected()
+                if (selected || pointerY in y..(y + 25f)) {
+                    val fill = if (selected) WorldStyle.selected else WorldStyle.hover
+                    canvas.roundedRect(10f, y, panel.width - 10f, y + 23f, 11.5f, fill.fade(worldOpacity))
+                }
+                canvas.text(entry.label, 18f, y + 5f,
+                    (if (selected) WorldStyle.accent else WorldStyle.text).fade(worldOpacity),
+                    1.35f, panel.width - 61f)
+                if (selected) {
+                    val x = panel.width - 30f
+                    canvas.polyline(floatArrayOf(x, y + 12f, x + 4f, y + 16f, x + 11f, y + 8f),
+                        WorldStyle.accent.fade(worldOpacity))
+                }
             }
         }
     }
@@ -639,7 +869,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                     }
                     return true
                 }
-                if (search.text.isNotBlank() && point.second >= 94f) {
+                if (search.text.isNotBlank() && point.second >= 96f) {
                     val index = ((point.second - 96f + searchScroll) / 36f).toInt()
                     filteredModules.getOrNull(index)?.let { module ->
                         if (button == InputConstants.MOUSE_BUTTON_RIGHT) locateModule(module) else toggleModule(module)
@@ -650,14 +880,16 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             tag.startsWith(CHOICE_TAG_PREFIX) -> {
                 val popup = worldChoicePopups[tag] ?: return true
                 if (point.second < 40f) {
-                    if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+                    if (button == InputConstants.MOUSE_BUTTON_RIGHT ||
+                        button == InputConstants.MOUSE_BUTTON_LEFT && point.first >= OriginalClickGuiMetrics.PANEL_WIDTH - 40f
+                    ) {
                         setCategoryVisible(tag, false)
                     } else {
                         worldSession.beginDrag(tag)
                     }
                     return true
                 }
-                if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+                if (button == InputConstants.MOUSE_BUTTON_LEFT && point.second >= 46f) {
                     val index = ((point.second - 46f + worldAuxPanel(tag).scroll) / 25f).toInt()
                     popup.entries.getOrNull(index)?.toggle()
                     if (worldChoiceCloseOnSelect[tag] == true) setCategoryVisible(tag, false)
@@ -667,7 +899,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             point.second < 40f -> {
                 val panel = panels[tag]
                 if (button == InputConstants.MOUSE_BUTTON_RIGHT ||
-                    (panel != null && point.first >= panel.width - 40f)) {
+                    button == InputConstants.MOUSE_BUTTON_LEFT && point.first >= OriginalClickGuiMetrics.PANEL_WIDTH - 40f
+                ) {
                     if (panel != null) togglePanel(panel) else setCategoryVisible(tag, false)
                 } else {
                     worldSession.beginDrag(tag)
@@ -681,7 +914,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                 return true
             }
         }
-        worldActionRegions.firstOrNull { it.rect.contains(point.first, point.second) }?.let {
+        actionAt(worldActionRegions, tag, point.first, point.second)?.let {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) runAction(it.id)
             return true
         }
@@ -693,9 +926,12 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val panel = panels[tag] ?: return true
         val contentY = point.second - 40f + panel.scroll
         var cursor = 0f
-        modules.filter { it.category.tag == tag }.forEach { module ->
+        modulesByCategory[tag].orEmpty().forEach { module ->
             if (contentY >= cursor && contentY < cursor + 34f) {
-                if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+                if (button == InputConstants.MOUSE_BUTTON_RIGHT ||
+                    button == InputConstants.MOUSE_BUTTON_LEFT &&
+                    (module.disableActivation || hasSettings(module) && point.first >= panel.width - 40f)
+                ) {
                     val settingsTag = settingsTagOf(module)
                     setCategoryVisible(settingsTag, !worldSession.isCategoryVisible(settingsTag))
                     expandedModule = module
@@ -730,7 +966,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             return actions.size * 34f + settingsHeight(flattenValueRows(GlobalManager))
         }
         var height = 0f
-        modules.filter { it.category.tag == panel.tag }.forEach { module ->
+        modulesByCategory[panel.tag].orEmpty().forEach { module ->
             height += 34f
             if (module in expandedModules && !isWorldMode) height += settingsHeight(settingsOf(module))
         }
@@ -776,10 +1012,9 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         searchScroll = searchScroll.coerceIn(0f, maxSearchScroll())
     }
 
-    private fun orderedPanels(): List<OriginalPanelState> =
-        (listOf(mainPanel) + panels.values.filter { ModuleClickGui.isCategoryVisible(it.tag) }).sortedWith(
-            compareBy<OriginalPanelState> { it.expanded }.thenBy { it.zIndex },
-        )
+    private fun orderedPanels(): List<OriginalPanelState> = originalPanelOrder(
+        listOf(mainPanel) + panels.values.filter { ModuleClickGui.isCategoryVisible(it.tag) },
+    )
 
     private fun panelAt(x: Float, y: Float): OriginalPanelState? = orderedPanels()
         .lastOrNull { x >= it.left && x <= it.left + it.width &&
@@ -813,9 +1048,12 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val panel = panelAt(x, y) ?: return true
         panel.zIndex = ++zCounter
         if (y <= panel.top + 40f) {
-            if (button == InputConstants.MOUSE_BUTTON_RIGHT || x >= panel.left + 210f) {
+            if (panel.tag != SEARCH_CARD &&
+                (button == InputConstants.MOUSE_BUTTON_RIGHT ||
+                    (button == InputConstants.MOUSE_BUTTON_LEFT && x >= panel.left + 210f))
+            ) {
                 togglePanel(panel)
-            } else {
+            } else if (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_MIDDLE) {
                 panelDrag = PanelDrag(panel, x - panel.left, y - panel.top)
             }
             return true
@@ -842,7 +1080,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             val layout = mainRows()
             if (localY !in layout.viewportTop..layout.viewportBottom) return true
         }
-        actionRegions.firstOrNull { it.rect.contains(x, y) }?.let {
+        actionAt(actionRegions, panel.tag, x, y)?.let {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) runAction(it.id)
             return true
         }
@@ -859,7 +1097,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         if (panel.tag != CLIENT_SETTINGS_PANEL) {
             val contentY = y - panel.top - 40f + panel.scroll
             var cursor = 0f
-            modules.filter { it.category.tag == panel.tag }.forEach { module ->
+            modulesByCategory[panel.tag].orEmpty().forEach { module ->
                 if (contentY >= cursor && contentY < cursor + 34f) {
                     if (button == InputConstants.MOUSE_BUTTON_RIGHT || x >= panel.left + 210f ||
                         module.disableActivation) {
@@ -905,7 +1143,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         highlightedModule = module
         expandedModule = null
         var top = 0f
-        modules.filter { it.category.tag == panel.tag }.forEach {
+        modulesByCategory[panel.tag].orEmpty().forEach {
             if (it == module) return@forEach
             top += 34f
         }
@@ -1012,10 +1250,13 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         panelDrag?.let { drag ->
             drag.panel.moveTo((click.x / uiScale).toFloat() - drag.grabX,
                 (click.y / uiScale).toFloat() - drag.grabY, designWidth, designHeight,
-                contentHeight(drag.panel), snapping = true, gridSize = 10)
+                contentHeight(drag.panel), snapping = shouldSnapToGrid(), gridSize = ModuleClickGui.nativeGridSize)
         }
         return true
     }
+
+    private fun shouldSnapToGrid(): Boolean = ModuleClickGui.Snapping.enabled &&
+        !InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) && !InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)
 
     override fun mouseReleased(click: MouseButtonEvent): Boolean {
         activeSlider = null
@@ -1153,13 +1394,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         }
         if (searchFocused) {
             if (input.key == InputConstants.KEY_ESCAPE) {
-                if (search.text.isNotEmpty()) {
-                    search.replace("")
-                    filterSearch()
-                } else {
-                    searchFocused = false
-                    syncTextInput()
-                }
+                searchFocused = false
+                syncTextInput()
                 return true
             }
             when (input.key) {
@@ -1201,7 +1437,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
 
     override fun charTyped(event: CharacterEvent): Boolean {
         if (!event.isAllowedChatCharacter) return false
-        if (valueEditor == null && !searchFocused) {
+        if (!isWorldMode && valueEditor == null && !searchFocused) {
             searchFocused = true
             syncTextInput()
         }
@@ -1271,6 +1507,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     internal fun settingNamesForTest(moduleName: String): List<String> =
         ModuleManager[moduleName]?.let(::settingsOf)?.map { it.name }.orEmpty()
     internal fun textInputRunningForTest() = textInputStarted
+    internal fun uiScaleForTest() = uiScale
     internal fun panelStatesForTest() = panels.values.map { it.tag to it.expanded }
     internal fun panelDrawOrderForTest() = orderedPanels().map { it.tag }
     internal fun panelPositionForTest(tag: String) =

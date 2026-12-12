@@ -14,7 +14,7 @@ fabric-api = "0.165.0+26.3"
 
 
 # https://github.com/CCBlueX/gametest
-gametest-harness = "2.0.0+26.3"
+gametest-harness = "2.0.0+26.3-watchneko"
 
 # https://github.com/CCBlueX/Minecraft-Agent
 minecraft-agent = "1.0.0-SNAPSHOT"

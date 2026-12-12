@@ -76,7 +76,7 @@ private fun test(context: ClientGameTestContext) {
 }
 
 private fun survivesWorldExitAndConfigReload(context: ClientGameTestContext) {
-    val module = ModuleCrystalAura2
+    val module = ModuleCrystalAura2.INSTANCE
     val config = ModuleManager.modulesConfig
     try {
         context.restoring(module) {
