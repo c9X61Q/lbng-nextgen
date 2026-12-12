@@ -55,7 +55,7 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
     internal val notifications by boolean("Notifications", true)
 
     /** Multiplies every size; the layout is computed in GUI units, so this is the only scale knob needed. */
-    internal val scale by float("Scale", 1f, 0.6f..1.6f, "x")
+    internal val scale by float("Scale", 0.7f, 0.6f..1.6f, "x")
 
     internal val notificationSettings: NotificationSettings = tree(NotificationSettings())
 
