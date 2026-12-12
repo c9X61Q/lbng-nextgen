@@ -872,6 +872,9 @@
   "liquidbounce.module.viewModel.description": "Adjusts the position of items in first person.",
   "liquidbounce.module.music.description": "A NetEase Cloud Music player built into the client.",
   "liquidbounce.module.targetHUD.description": "Shows the target's health and information while attacking.",
+  "liquidbounce.module.autoGapple.description": "Eats a golden apple when your health falls below the threshold.",
+  "liquidbounce.module.autoGapple.health.description": "Start eating below this amount of health, measured in HP.",
+  "liquidbounce.module.autoGapple.silent.description": "Use a hotbar apple without changing the visible selected slot.",
   "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",
   "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls."
 }
