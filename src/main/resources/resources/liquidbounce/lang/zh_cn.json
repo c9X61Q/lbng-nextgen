@@ -887,10 +887,5 @@
   "liquidbounce.module.autoGapple.health.description": "低于此生命值时开始进食，单位为 HP。",
   "liquidbounce.module.autoGapple.silent.description": "使用快捷栏里的金苹果，同时保持界面上原来的选中槽位。",
   "liquidbounce.module.autoTotem.description": "自动将不死图腾装备到副手。",
-  "liquidbounce.module.voidPearl.description": "在危险坠落时投掷末影珍珠自救。",
-  "liquidbounce.module.speedTelly.description": "根据你的视角和移动输入自动静默瞄准并搭桥。",
-  "liquidbounce.module.speedTelly.variationChance.description": "每段桥尝试安全形状变化的概率。",
-  "liquidbounce.module.speedTelly.raisedSteps.description": "跳跃能落到高一级时允许叠放方块。",
-  "liquidbounce.module.speedTelly.loweredSteps.description": "下层地形可安全落脚时允许下降一级。",
-  "liquidbounce.module.speedTelly.bumps.description": "经过后允许在身后留一个凸起方块。"
+  "liquidbounce.module.voidPearl.description": "在危险坠落时投掷末影珍珠自救。"
 }
