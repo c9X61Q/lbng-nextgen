@@ -31,6 +31,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleAirJump;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleAntiLevitation;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleElytraRecast;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoJumpDelay;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.render.DoRender;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAntiBlind;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoSwing;
@@ -300,7 +301,8 @@ public abstract class MixinLivingEntity extends MixinEntity {
 
     @Inject(method = "spawnItemParticles", at = @At("HEAD"), cancellable = true)
     private void hookEatParticles(ItemStack itemStack, int count, CallbackInfo ci) {
-        if (itemStack.getComponents().has(DataComponents.FOOD) && !ModuleAntiBlind.canRender(DoRender.EAT_PARTICLES)) {
+        if (ModuleAutoGapple.INSTANCE.suppressConsumeEffects((LivingEntity) (Object) this, itemStack)
+            || itemStack.getComponents().has(DataComponents.FOOD) && !ModuleAntiBlind.canRender(DoRender.EAT_PARTICLES)) {
             ci.cancel();
         }
     }

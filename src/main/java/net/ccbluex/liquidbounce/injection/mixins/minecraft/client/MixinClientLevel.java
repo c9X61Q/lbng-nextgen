@@ -25,15 +25,19 @@ import net.ccbluex.liquidbounce.event.EventManager;
 import net.ccbluex.liquidbounce.event.events.WorldEntityRemoveEvent;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoPush;
 import net.ccbluex.liquidbounce.features.module.modules.movement.NoPushBy;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.render.DoRender;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAntiBlind;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTrueSight;
 import net.ccbluex.agent.simulation.SimulatedPlayer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ExplosionParticleInfo;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.random.WeightedList;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
@@ -53,6 +57,17 @@ import java.util.List;
 
 @Mixin(ClientLevel.class)
 public abstract class MixinClientLevel {
+
+    @Inject(
+        method = "playSeededSound(Lnet/minecraft/world/entity/Entity;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V",
+        at = @At("HEAD"), cancellable = true
+    )
+    private void liquidbounce$muteAutoGappleCompletion(@Nullable Entity except, double x, double y, double z,
+        Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed, CallbackInfo ci) {
+        if (ModuleAutoGapple.INSTANCE.suppressCompletionSound(sound.value(), x, y, z)) {
+            ci.cancel();
+        }
+    }
 
     @ModifyReturnValue(method = "getMarkerParticleTarget", at = @At("RETURN"))
     private @Nullable Block injectBlockParticle(@Nullable Block original) {

@@ -28,6 +28,7 @@ import net.ccbluex.liquidbounce.event.events.OverlayMessageEvent;
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent;
 import net.ccbluex.liquidbounce.event.events.PerspectiveEvent;
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleSwordBlock;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach;
 import net.ccbluex.liquidbounce.features.module.modules.render.DoRender;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAntiBlind;
@@ -64,6 +65,11 @@ import java.util.List;
 
 @Mixin(Hud.class)
 public abstract class MixinHud {
+
+    @ModifyExpressionValue(method = "tick()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;getSelectedItem()Lnet/minecraft/world/item/ItemStack;"))
+    private ItemStack liquidbounce$showVisibleSelectedItem(ItemStack original) {
+        return ModuleAutoGapple.INSTANCE.visibleMainHand(this.minecraft.player, original);
+    }
 
     @Final
     @Shadow

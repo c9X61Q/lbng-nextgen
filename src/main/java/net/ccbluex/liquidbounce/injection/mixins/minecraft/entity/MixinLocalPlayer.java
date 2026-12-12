@@ -33,6 +33,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoPush;
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSprint;
 import net.ccbluex.liquidbounce.features.module.modules.movement.NoPushBy;
 import net.ccbluex.liquidbounce.features.module.modules.movement.noslow.ModuleNoSlow;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoEntityInteract;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach;
 import net.ccbluex.liquidbounce.features.module.modules.render.DoRender;
@@ -55,6 +56,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.ItemStack;
@@ -357,11 +359,24 @@ public abstract class MixinLocalPlayer extends MixinPlayer implements LocalPlaye
      */
     @ModifyExpressionValue(method = "isSlowDueToUsingItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
     private boolean hookSprintAffectStart(boolean original) {
-        if (ModuleNoSlow.INSTANCE.getRunning()) {
+        if (ModuleNoSlow.INSTANCE.getRunning()
+            || ModuleAutoGapple.INSTANCE.isSilentlyEating((LocalPlayer) (Object) this)) {
             return false;
         }
 
         return original;
+    }
+
+    @ModifyExpressionValue(method = "modifyInput", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
+    private boolean liquidbounce$preserveMovementDuringAutoGapple(boolean original) {
+        return original && !ModuleAutoGapple.INSTANCE.isSilentlyEating((LocalPlayer) (Object) this);
+    }
+
+    @Inject(method = "playSound", at = @At("HEAD"), cancellable = true)
+    private void liquidbounce$muteAutoGappleEating(SoundEvent sound, float volume, float pitch, CallbackInfo ci) {
+        if (ModuleAutoGapple.isEatingSound(sound) && ModuleAutoGapple.INSTANCE.isSilentlyEating((LocalPlayer) (Object) this)) {
+            ci.cancel();
+        }
     }
 
     // Silent rotations (Rotation Manager)
