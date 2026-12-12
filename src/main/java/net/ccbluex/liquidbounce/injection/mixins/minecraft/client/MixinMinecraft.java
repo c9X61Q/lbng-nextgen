@@ -39,6 +39,7 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.features
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleMultiActions;
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleMiddleClickAction;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoBreak;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoBlockInteract;
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeCam;
@@ -399,7 +400,8 @@ public abstract class MixinMinecraft {
 
     @ModifyExpressionValue(method = "continueAttack", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
     private boolean injectMultiActionsBreakingWhileUsing(boolean original) {
-        return original && !ModuleMultiActions.mayBreakWhileUsing();
+        return original && !ModuleMultiActions.mayBreakWhileUsing()
+            && !ModuleAutoGapple.INSTANCE.usesSingleplayerOffhandControls(this.player);
     }
 
     @ModifyExpressionValue(method = "startUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;isDestroying()Z"))
@@ -446,16 +448,26 @@ public abstract class MixinMinecraft {
         return NativeWorldInputPassthrough.releasesToWorld() ? null : original;
     }
 
+    @Inject(method = "handleKeybinds", at = @At("HEAD"))
+    private void liquidbounce$yieldAutoGappleToManualInput(CallbackInfo ci) {
+        ModuleAutoGapple.INSTANCE.yieldForManualInput(this.player);
+    }
+
     @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z", ordinal = 0))
     private boolean injectMultiActionsAttackingWhileUsingAndEnforcedBlockingState(boolean isUsingItem) {
+        var autoGapple = ModuleAutoGapple.INSTANCE;
+        if (isUsingItem && autoGapple.usesSingleplayerEatingControls(this.player)) {
+            return false;
+        }
         if (isUsingItem) {
             // A navigation eating or blocking keeps its use going without the key, as Minecraft Agent's own hook says
-            if (!this.options.keyUse.isDown() && !ClientHooks.keepsUsing()
+            boolean autoEating = autoGapple.isEating(this.player);
+            if (!autoEating && !this.options.keyUse.isDown() && !ClientHooks.keepsUsing()
                 && !(KillAuraAutoBlock.INSTANCE.getRunning() && KillAuraAutoBlock.INSTANCE.getEnforcedBlockingHand() != null)) {
                 this.gameMode.releaseUsingItem(this.player);
             }
 
-            if (!ModuleMultiActions.mayAttackWhileUsing()) {
+            if (autoEating || !ModuleMultiActions.mayAttackWhileUsing()) {
                 this.options.keyAttack.clickCount = 0;
             }
 
@@ -464,6 +476,11 @@ public abstract class MixinMinecraft {
         }
 
         return false;
+    }
+
+    @ModifyExpressionValue(method = "handleKeybinds", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z", ordinal = 1))
+    private boolean liquidbounce$allowHeldPlacementDuringOffhandGapple(boolean original) {
+        return original && !ModuleAutoGapple.INSTANCE.usesSingleplayerOffhandControls(this.player);
     }
 
     @WrapWithCondition(method = "tick", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;missTime:I", ordinal = 0, opcode = Opcodes.PUTFIELD))

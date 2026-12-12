@@ -22,11 +22,13 @@ package net.ccbluex.liquidbounce.injection.mixins.minecraft.item;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.ccbluex.liquidbounce.features.global.viewmodel.GlobalSettingsViewModel;
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSilentHotbar;
 import net.ccbluex.liquidbounce.utils.client.SilentHotbar;
 import net.ccbluex.liquidbounce.utils.item.ItemExtensionsKt;
 import net.minecraft.client.player.FirstPersonHandsAndItems;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -45,7 +47,25 @@ public abstract class MixinFirstPersonHandsAndItemsRenderer {
             return player.getInventory().getNonEquipmentItems().get(SilentHotbar.INSTANCE.getClientsideSlot());
         }
 
-        return original;
+        return ModuleAutoGapple.INSTANCE.visibleMainHand(player, original);
+    }
+
+    @ModifyExpressionValue(method = "evaluateWhichHandsToRender", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getMainHandItem()Lnet/minecraft/world/item/ItemStack;"))
+    private static ItemStack liquidbounce$showVisibleMainHand(ItemStack original, LocalPlayer player) {
+        return ModuleAutoGapple.INSTANCE.visibleMainHand(player, original);
+    }
+
+    @ModifyExpressionValue(method = "evaluateWhichHandsToRender", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;isUsingItem()Z"))
+    private static boolean liquidbounce$ignoreAutoGappleHandSelection(boolean original, LocalPlayer player) {
+        return original && !ModuleAutoGapple.INSTANCE.isSilentlyEating(player);
+    }
+
+    @Inject(method = "extractRenderState", at = @At("RETURN"))
+    private void liquidbounce$hideAutoGappleEating(LocalPlayer player, float partialTicks,
+        FirstPersonHandsAndItemsRenderState state, CallbackInfo ci) {
+        if (ModuleAutoGapple.INSTANCE.isSilentlyEating(player)) {
+            state.useItemRemainingTicks = 0;
+        }
     }
 
     @ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;getItemSwapScale(F)F"))
