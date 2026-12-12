@@ -11,7 +11,6 @@
       "net.ccbluex.liquidbounce.gametest.AutoFarmGameTest",
       "net.ccbluex.liquidbounce.gametest.AutoFarmServerGameTest",
       "net.ccbluex.liquidbounce.gametest.AutoGappleGameTest",
-      "net.ccbluex.liquidbounce.gametest.SpeedTellyGameTest",
       "net.ccbluex.liquidbounce.gametest.AutoTotemGameTest",
       "net.ccbluex.liquidbounce.gametest.AutoTotemServerGameTest",
       "net.ccbluex.liquidbounce.gametest.AutoRodRequirementsGameTest",
