@@ -98,6 +98,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "AntiExploit" to "防漏洞",
     "AntiVoid" to "防虚空",
     "AutoBreak" to "自动挖掘",
+    "AutoBuff" to "自动增益",
     "AutoCrafter" to "自动合成",
     "AutoDeposit" to "自动存入",
     "AutoFish" to "自动钓鱼",

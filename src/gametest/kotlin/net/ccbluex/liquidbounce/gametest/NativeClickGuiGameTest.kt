@@ -25,6 +25,7 @@ import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenDrag`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenPress`
 import net.ccbluex.liquidbounce.additions.`liquidbounce$simulateScreenRelease`
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguage
 import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguageChoice
@@ -34,6 +35,7 @@ import net.minecraft.client.input.CharacterEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.math.abs
 
 class NativeClickGuiGameTest : ClientGameTest({ context: ClientGameTestContext ->
     check(context.fromClient { FontManager.isLoaded }) {
@@ -41,11 +43,12 @@ class NativeClickGuiGameTest : ClientGameTest({ context: ClientGameTestContext -
     }
     val language = context.fromClient { UILanguage.current }
     val worldSpace = context.fromClient { ModuleClickGui.nativeWorldSpace }
+    val hudScale = context.fromClient { ModuleHud.scale }
     val restoreWorkspace = context.fromClient {
         val categories = ModuleClickGui.categoryVisibility.keys.associateWith(ModuleClickGui::isCategoryVisible)
         val combatExpanded = ModuleClickGui.isPanelExpanded("Combat")
         val (combatX, combatY) = ModuleClickGui.cardOffset("Combat")
-        val modules = listOf("CrystalAura2", "KillAura").associateWith(ModuleClickGui::isModuleExpanded)
+        val modules = listOf("CrystalAura2", "KillAura", "HUD").associateWith(ModuleClickGui::isModuleExpanded)
         val restore: () -> Unit = {
             categories.forEach { (tag, visible) -> ModuleClickGui.setCategoryVisible(tag, visible) }
             ModuleClickGui.setPanelExpanded("Combat", combatExpanded)
@@ -188,6 +191,32 @@ class NativeClickGuiGameTest : ClientGameTest({ context: ClientGameTestContext -
             (it.gui.screen() as SimpleClickGuiScreen).settingNamesForTest("KillAura")
                 .containsAll(listOf("Bind", "Hidden"))
         }) { "Expanded modules must retain the original Bind and Hidden editors" }
+
+        context.fromClient {
+            val screen = it.gui.screen() as SimpleClickGuiScreen
+            screen.openSettingsForTest("HUD")
+        }
+        context.waitTicks(4)
+        check(context.fromClient {
+            val screen = it.gui.screen() as SimpleClickGuiScreen
+            "HUD" in screen.visibleModulesForTest() && screen.settingNamesForTest("HUD")
+                .containsAll(listOf("Arraylist", "Notifications", "Keybinds", "Scale"))
+        }) { "ClickGUI must expose the HUD panes and their scale even while HUD is hidden from the arraylist" }
+        context.fromClient {
+            val screen = it.gui.screen() as SimpleClickGuiScreen
+            val rect = checkNotNull(screen.settingRectForTest("HUD", "Scale"))
+            val x = (rect[0] + (rect[2] - rect[0]) * 0.75f) * rect[4]
+            val y = (rect[1] + rect[3]) * 0.5f * rect[4]
+            it.mouseHandler.`liquidbounce$simulateScreenPress`(x.toDouble(), y.toDouble(),
+                InputConstants.MOUSE_BUTTON_LEFT)
+            it.mouseHandler.`liquidbounce$simulateScreenRelease`()
+        }
+        context.waitTicks(2)
+        check(context.fromClient { abs(ModuleHud.scale - 1.35f) < 0.01f }) {
+            "Clicking the HUD scale slider in ClickGUI did not update the HUD scale"
+        }
+        ImageIO.read(context.takeScreenshot("simple-clickgui-hud-settings").toFile())
+
         val settings = ImageIO.read(context.takeScreenshot("simple-clickgui-settings").toFile())
         ImageIO.write(
             settings, "png", File("../../reports/clickgui/amber-settings.png").apply { parentFile.mkdirs() },
@@ -227,6 +256,7 @@ class NativeClickGuiGameTest : ClientGameTest({ context: ClientGameTestContext -
         context.fromClient { client ->
             if (client.gui.screen() is SimpleClickGuiScreen) client.gui.setScreen(null)
             restoreWorkspace()
+            ModuleHud.settings.getValue("Scale").setByString(hudScale.toString())
             client.options.guiScale().set(1)
             ModuleClickGui.nativeWorldSpace = worldSpace
             UILanguage.set(language)

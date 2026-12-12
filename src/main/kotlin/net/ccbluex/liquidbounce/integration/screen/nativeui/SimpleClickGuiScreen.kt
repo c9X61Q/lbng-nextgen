@@ -84,7 +84,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         top += offsetY
         expanded = true
     }
-    private val modules = ModuleManager.filter { !it.hidden }
+    private val modules = ModuleManager.toList()
     private val modulesByCategory = modules.groupBy { it.category.tag }
     private val actions = listOf("english", "chinese", "positions", "pet", "music", "world")
 
@@ -1143,11 +1143,12 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         highlightedModule = module
         expandedModule = null
         var top = 0f
-        modulesByCategory[panel.tag].orEmpty().forEach {
-            if (it == module) return@forEach
-            top += 34f
+        for (candidate in modulesByCategory[panel.tag].orEmpty()) {
+            if (candidate == module) break
+            top += MODULE_ROW
+            if (candidate in expandedModules) top += settingsHeight(settingsOf(candidate))
         }
-        panel.scroll = (top - 200f).coerceIn(0f, maxPanelScroll(panel))
+        panel.scroll = (top - 120f).coerceIn(0f, maxPanelScroll(panel))
     }
 
     private fun runAction(id: String) {
@@ -1490,6 +1491,12 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val region = (if (isWorldMode) worldActionRegions else actionRegions).firstOrNull { it.id == id } ?: return null
         return floatArrayOf(region.rect.left, region.rect.top, region.rect.right, region.rect.bottom, uiScale)
     }
+    internal fun settingRectForTest(moduleName: String, valueName: String): FloatArray? {
+        val region = valueRegions.firstOrNull {
+            it.owner?.name == moduleName && it.value.name == valueName
+        } ?: return null
+        return floatArrayOf(region.control.left, region.control.top, region.control.right, region.control.bottom, uiScale)
+    }
     internal fun worldValueRectForTest(tag: String, valueName: String): FloatArray? {
         val region = worldValueRegions.firstOrNull { it.panel == tag && it.value.name == valueName } ?: return null
         return floatArrayOf(region.row.left, region.row.top, region.row.right, region.row.bottom)
@@ -1514,12 +1521,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         if (tag == SEARCH_CARD) mainPanel.left to mainPanel.top else panels[tag]?.let { it.left to it.top }
     internal fun openSettingsForTest(name: String) {
         ModuleManager[name]?.let { module ->
-            panels[module.category.tag]?.let { panel ->
-                setCategoryVisible(panel.tag, true)
-                panel.expanded = true
-                ModuleClickGui.setPanelExpanded(panel.tag, true)
-                panel.zIndex = ++zCounter
-            }
+            locateModule(module)
             expandedModules += module
             expandedModule = module
             ModuleClickGui.setModuleExpanded(module.name, true)
