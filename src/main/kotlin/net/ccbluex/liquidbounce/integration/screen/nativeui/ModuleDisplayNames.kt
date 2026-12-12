@@ -127,6 +127,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "Reach" to "触及距离",
     "Replenish" to "自动补充",
     "ReportHelper" to "举报助手",
+    "SpeedTelly" to "快速 Telly 搭桥",
     "SmartEat" to "智能进食",
     "VoidPearl" to "虚空珍珠自救",
     "PearlTeleport" to "珍珠定点传送",

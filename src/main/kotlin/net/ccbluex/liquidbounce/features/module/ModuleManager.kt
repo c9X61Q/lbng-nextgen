@@ -280,6 +280,7 @@ import net.ccbluex.liquidbounce.features.module.modules.world.automobheal.AutoMo
 import net.ccbluex.liquidbounce.features.module.modules.world.fucker.ModuleFucker
 import net.ccbluex.liquidbounce.features.module.modules.world.nuker.ModuleNuker
 import net.ccbluex.liquidbounce.features.module.modules.world.packetmine.ModulePacketMine
+import net.ccbluex.liquidbounce.features.module.modules.world.ModuleSpeedTelly
 import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ModuleScaffold
 import net.ccbluex.liquidbounce.features.module.modules.world.traps.ModuleAutoTrap
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldInputPassthrough
@@ -745,6 +746,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleLiquidPlace,
             ModuleProjectilePuncher,
             ModuleScaffold,
+            ModuleSpeedTelly.INSTANCE,
             ModuleClutch,
             ModuleTimer,
             ModuleNuker,
