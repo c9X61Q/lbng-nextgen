@@ -11,7 +11,9 @@
 package net.ccbluex.liquidbounce.features.hud
 
 import net.ccbluex.liquidbounce.features.module.ModuleManager
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple
 import net.ccbluex.liquidbounce.integration.screen.nativeui.moduleDisplayName
+import net.ccbluex.liquidbounce.render.drawQuad
 import kotlin.math.exp
 import net.ccbluex.liquidbounce.features.hud.AmberHudPalette as Colors
 
@@ -50,6 +52,7 @@ internal object HudArraylist {
             paint.width(item.label) + (item.tag?.let { paint.px(6f) + paint.width(it, TAG_SCALE) } ?: 0f)
         }
         panelBottom = rows.lastOrNull()?.bottom ?: paint.px(16f)
+        val appleProgress = ModuleAutoGapple.INSTANCE.eatingProgress()
         rows.forEach { row ->
             val present = presence[row.item.moduleName] ?: 0f
             if (present <= 0.01f || row.top >= paint.screenHeight) return@forEach
@@ -59,6 +62,20 @@ internal object HudArraylist {
             paint.panel(left, row.top, right, row.bottom, paint.px(6f),
                 Colors.PANEL.fade(present), Colors.BORDER.fade(present))
             paint.dot(left + paint.px(10f), (row.top + row.bottom) / 2f, paint.px(2f), Colors.AMBER.fade(present))
+            if (row.item.moduleName == ModuleAutoGapple.INSTANCE.name && appleProgress >= 0f) {
+                val barLeft = left + paint.px(10f)
+                val barWidth = row.width - paint.px(20f)
+                val barBottom = row.bottom - paint.px(2f)
+                val barTop = barBottom - paint.px(2f).coerceAtLeast(1f)
+                if (barWidth > 0f) {
+                    paint.graphics.drawQuad(barLeft, barTop, barLeft + barWidth, barBottom,
+                        Colors.AMBER_CHIP.fade(present))
+                    if (appleProgress > 0f) {
+                        paint.graphics.drawQuad(barLeft, barTop, barLeft + barWidth * appleProgress, barBottom,
+                            Colors.AMBER.fade(present))
+                    }
+                }
+            }
             val textY = row.top + paint.px(5f)
             val tag = row.item.tag?.let { paint.fit(it, row.width * 0.33f, TAG_SCALE) }
             val tagWidth = tag?.let { paint.px(6f) + paint.width(it, TAG_SCALE) } ?: 0f

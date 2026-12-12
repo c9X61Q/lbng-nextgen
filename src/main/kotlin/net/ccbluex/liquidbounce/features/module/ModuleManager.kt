@@ -162,6 +162,7 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAntiExploit
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoBreak
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoCrafter
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoFish
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoTotem
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoRespawn
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoWalk
@@ -653,6 +654,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleReach,
             ModuleAutoQueue,
             ModuleSmartEat,
+            ModuleAutoGapple.INSTANCE,
             ModuleReplenish,
             ModulePotionSpoof,
             ModuleVoidPearl.INSTANCE,
