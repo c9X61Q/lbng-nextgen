@@ -155,10 +155,11 @@ object ClientRenderPipelines {
     }
 
     @JvmField
-    val LiquidGlassWorld = newPipeline("liquid_glass_world") {
+    val FrostedGlassWorld = newPipeline("frosted_glass_world") {
         withSnippet(RenderPipelines.GUI_TEXTURED_SNIPPET)
         withVertexShader(ClientShaders.Vertex.GuiRoundedRect)
         withFragmentShader(ClientShaders.Fragment.LiquidGlass)
+        withShaderDefine("WORLD_FROSTED_GLASS")
         withVertexBinding(0, ClientVertexFormats.GUI_ROUNDED_RECT)
         withPrimitiveTopology(PrimitiveTopology.QUADS)
         withCull(false)

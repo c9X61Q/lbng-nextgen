@@ -162,6 +162,7 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAntiExploit
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoBreak
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoCrafter
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoFish
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoTotem
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoRespawn
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoWalk
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoWindCharge
@@ -176,7 +177,7 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoRotateSet
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoSlotSet
 import net.ccbluex.liquidbounce.features.module.modules.player.ModulePearlTeleport
 import net.ccbluex.liquidbounce.features.module.modules.player.ModulePotionSpoof
-import net.ccbluex.liquidbounce.features.module.modules.player.ModuleVoidPearl
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleVoidRescue
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReplenish
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleSmartEat
@@ -654,7 +655,8 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSmartEat,
             ModuleReplenish,
             ModulePotionSpoof,
-            ModuleVoidPearl,
+            ModuleVoidRescue.INSTANCE,
+            ModuleAutoTotem.INSTANCE,
             ModulePearlTeleport,
 
             // Render
@@ -730,7 +732,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleAutoFarm,
             ModuleAutoTool,
             ModuleCrystalAura,
-            ModuleCrystalAura2,
+            ModuleCrystalAura2.INSTANCE,
             ModuleFastBreak,
             ModuleFastPlace,
             ModuleFucker,

@@ -871,5 +871,7 @@
   "liquidbounce.module.cameraFilter.description": "Applies a colour filter to the camera.",
   "liquidbounce.module.viewModel.description": "Adjusts the position of items in first person.",
   "liquidbounce.module.music.description": "A NetEase Cloud Music player built into the client.",
-  "liquidbounce.module.targetHUD.description": "Shows the target's health and information while attacking."
+  "liquidbounce.module.targetHUD.description": "Shows the target's health and information while attacking.",
+  "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",
+  "liquidbounce.module.voidRescue.description": "Rescues you from dangerous falls with blocks, pearls, or Freeze."
 }

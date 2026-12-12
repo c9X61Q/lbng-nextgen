@@ -11,9 +11,9 @@
 package net.ccbluex.liquidbounce.features.hud
 
 import net.ccbluex.liquidbounce.features.module.ModuleManager
-import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleUiTheme
 import net.ccbluex.liquidbounce.integration.screen.nativeui.moduleDisplayName
 import kotlin.math.exp
+import net.ccbluex.liquidbounce.features.hud.AmberHudPalette as Colors
 
 internal object HudArraylist {
     @JvmStatic
@@ -37,31 +37,36 @@ internal object HudArraylist {
 
         val modules = ModuleManager.filter { module ->
             !module.hidden && (module.name in activeNames || (presence[module.name] ?: 0f) > 0.01f)
-        }.associateBy { it.name }
-        val modulesByDisplayName = modules.values.associateBy { moduleDisplayName(it.name) }
+        }.map { ArrayListItem(it.name, moduleDisplayName(it.name), it.tag?.takeUnless(String::isBlank)) }
+        val inset = paint.px(12f)
         val rows = originalArrayListRows(
-            modules.values.map { moduleDisplayName(it.name) to it.tag },
-            right = paint.screenWidth,
+            modules,
+            right = paint.screenWidth - inset,
             top = paint.px(16f),
             lineHeight = paint.lineHeight,
             scale = paint.userScale,
-            measure = paint::width,
-        )
+            maximumWidth = minOf(paint.px(210f), paint.screenWidth - inset * 2f),
+        ) { item ->
+            paint.width(item.label) + (item.tag?.let { paint.px(6f) + paint.width(it, TAG_SCALE) } ?: 0f)
+        }
         panelBottom = rows.lastOrNull()?.bottom ?: paint.px(16f)
         rows.forEach { row ->
-            val module = modulesByDisplayName[row.name] ?: return@forEach
-            val present = presence[module.name] ?: 0f
-            val slide = (1f - present) * paint.px(50f)
+            val present = presence[row.item.moduleName] ?: 0f
+            if (present <= 0.01f || row.top >= paint.screenHeight) return@forEach
+            val slide = (1f - present) * paint.px(24f)
             val left = row.left + slide
             val right = row.right + slide
-            paint.arrayListSurface(left, row.top, right, row.bottom,
-                OriginalHudPalette.panel.fade(present), SimpleUiTheme.accent.fade(present))
-            val name = moduleDisplayName(module.name)
-            val textY = row.top + paint.px(6.5f)
-            paint.text(name, left + paint.px(12f), textY, SimpleUiTheme.text.fade(present))
-            if (row.tag != null) {
-                val tagX = left + paint.px(12f) + paint.width("$name ")
-                paint.text(row.tag, tagX, textY, SimpleUiTheme.tag.fade(present))
+            paint.panel(left, row.top, right, row.bottom, paint.px(6f),
+                Colors.PANEL.fade(present), Colors.BORDER.fade(present))
+            paint.dot(left + paint.px(10f), (row.top + row.bottom) / 2f, paint.px(2f), Colors.AMBER.fade(present))
+            val textY = row.top + paint.px(5f)
+            val tag = row.item.tag?.let { paint.fit(it, row.width * 0.33f, TAG_SCALE) }
+            val tagWidth = tag?.let { paint.px(6f) + paint.width(it, TAG_SCALE) } ?: 0f
+            val name = paint.fit(row.item.label, row.width - paint.px(30f) - tagWidth)
+            paint.text(name, left + paint.px(19f), textY, Colors.TEXT.fade(present))
+            if (tag != null) {
+                paint.textRight(tag, right - paint.px(11f), textY + paint.px(2f),
+                    Colors.MUTED_TEXT.fade(present), TAG_SCALE)
             }
         }
     }
@@ -70,4 +75,6 @@ internal object HudArraylist {
         val speed = if (target > current) 16f else 12f
         return (current + (target - current) * (1f - exp(-speed * delta))).coerceIn(0f, 1f)
     }
+
+    private const val TAG_SCALE = 0.82f
 }

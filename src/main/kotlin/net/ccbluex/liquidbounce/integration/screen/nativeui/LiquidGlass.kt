@@ -299,6 +299,7 @@ internal object LiquidGlass {
         opacity: Float,
         accent: Color4b,
         handleScale: Float = 1f,
+        showStartHandle: Boolean = true,
     ) {
         val radius = thickness / 2f
         canvas.roundedRect(left, centreY - radius, right, centreY + radius, radius,
@@ -315,7 +316,8 @@ internal object LiquidGlass {
         }
 
         val knobRadius = thickness * 1.35f * handleScale
-        listOf(from, to).distinct().forEach { fraction ->
+        val handles = if (showStartHandle && from != to) listOf(from, to) else listOf(to)
+        handles.forEach { fraction ->
             val x = left + (right - left) * fraction.coerceIn(0f, 1f)
             canvas.roundedRect(x - knobRadius, centreY - knobRadius, x + knobRadius, centreY + knobRadius,
                 knobRadius, tokens.text.fade(opacity * 0.95f),

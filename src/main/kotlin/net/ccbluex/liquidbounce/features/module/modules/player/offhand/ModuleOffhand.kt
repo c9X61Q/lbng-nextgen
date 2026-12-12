@@ -59,7 +59,7 @@ import kotlin.random.Random
  *
  * Manages your offhand.
  */
-object ModuleOffhand : ClientModule("Offhand", ModuleCategories.PLAYER, aliases = listOf("AutoTotem")) {
+object ModuleOffhand : ClientModule("Offhand", ModuleCategories.PLAYER) {
 
     private val inventoryConstraints = tree(PlayerInventoryConstraints())
     private val switchMode by enumChoice(

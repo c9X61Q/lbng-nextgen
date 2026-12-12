@@ -39,12 +39,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  *
  * The client's in-game dashboard, drawn natively.
  *
- * The native HUD reproduces the original LiquidBounce components without a browser or a second settings system.
- *
- * Three elements:
- * - [HudArraylist] lists running modules in independent, right-aligned rows.
- * - [HudKeybinds] lists bound modules and their keys.
- * - [HudNotifications] surfaces client events in the original icon-and-text layout.
+ * [HudArraylist] lists running modules, [HudKeybinds] shows the keys bound to them, and
+ * [HudNotifications] displays client events. All use the matte HUD palette.
  */
 object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hide = true) {
 
@@ -63,11 +59,7 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
 
     internal val notificationSettings: NotificationSettings = tree(NotificationSettings())
 
-    /**
-     * `true` while anything of the HUD is on screen.
-     *
-     * The glass backdrop is captured for exactly these frames, so a client with the HUD off pays nothing for it.
-     */
+    /** Whether the native HUD has a visible component in the current game view. */
     val isVisible: Boolean
         get() = running && inGame && !mc.gui.hud.isHidden && (arraylist || keybinds || notifications)
 

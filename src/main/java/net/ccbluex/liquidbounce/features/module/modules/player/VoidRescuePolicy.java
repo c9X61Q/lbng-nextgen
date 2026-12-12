@@ -1,0 +1,35 @@
+/*
+ * This file is part of LiquidBounce (https://github.com/CCBlueX/LiquidBounce)
+ *
+ * Copyright (c) 2015 - 2026 CCBlueX
+ *
+ * LiquidBounce is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+package net.ccbluex.liquidbounce.features.module.modules.player;
+
+public final class VoidRescuePolicy {
+    private VoidRescuePolicy() {
+    }
+
+    public static VoidRescueMethod selectVoidRescueMethod(
+        boolean blockReady,
+        boolean pearlReady,
+        boolean blockEnabled,
+        boolean pearlEnabled,
+        boolean freezeEnabled
+    ) {
+        if (blockEnabled && blockReady) {
+            return VoidRescueMethod.BLOCK;
+        }
+        if (pearlEnabled && pearlReady) {
+            return VoidRescueMethod.PEARL;
+        }
+        if (freezeEnabled) {
+            return VoidRescueMethod.FREEZE;
+        }
+        return null;
+    }
+}

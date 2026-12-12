@@ -77,6 +77,7 @@ enum class Strings(val english: String, val chinese: String) {
     INTERFACE_SUBTITLE("interface", "主界面"),
     SEARCH_MODULES("Search modules", "搜索模块"),
     CATEGORIES("CATEGORIES", "分类"),
+    CLICK_GUI_CLIENT("CLIENT", "客户端"),
     MAIN_CARD("MAIN", "主界面"),
     CATEGORY("CATEGORY", "分类"),
     ALL_MODULES("ALL MODULES", "全部模块"),

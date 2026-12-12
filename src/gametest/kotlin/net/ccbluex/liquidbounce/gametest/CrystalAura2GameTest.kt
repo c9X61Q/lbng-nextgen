@@ -63,7 +63,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
     run("kill @e[type=minecraft:husk]")
     run("kill @e[type=minecraft:end_crystal]")
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         val ground = origin.y
         // The target stands three blocks ahead on the floor, with a bare obsidian pedestal beside it. The pedestal has
         // to be empty above - a target standing on it would be occupying the two blocks the crystal needs.
@@ -80,47 +80,49 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         // ---- the defaults a fresh install gets ----
         // The spec's central requirement: usable without tuning. These assertions are that promise written down, so a
         // later default change has to be deliberate.
-        check(client { ModuleCrystalAura2.placeEnabled.get() }) { "CrystalAura2 does not place by default" }
-        check(client { ModuleCrystalAura2.breakEnabled.get() }) { "CrystalAura2 does not detonate by default" }
-        check(client { ModuleCrystalAura2.autoSwitch.get() }) { "CrystalAura2 does not switch silently by default" }
+        check(client { ModuleCrystalAura2.INSTANCE.placeEnabled.get() }) { "CrystalAura2 does not place by default" }
+        check(client { ModuleCrystalAura2.INSTANCE.breakEnabled.get() }) { "CrystalAura2 does not detonate by default" }
+        check(client { ModuleCrystalAura2.INSTANCE.autoSwitch.get() }) {
+            "CrystalAura2 does not switch silently by default"
+        }
         check(client { ModuleCrystalAura2.silentRotation() }) { "CrystalAura2 does not turn silently by default" }
         check(client { m ->
             val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
             target.hurtTime = 10
-            ModuleCrystalAura2.targetTracker.validate(target)
+            ModuleCrystalAura2.INSTANCE.targetTracker.validate(target)
         }) { "A target disappeared from the aura for ten ticks after taking a crystal hit" }
 
         check(client {
-            ModuleCrystalAura2.Advanced.placeDelay.get() == 0 &&
-                ModuleCrystalAura2.Advanced.breakDelay.get() == 0
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.get() == 0 &&
+                ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.get() == 0
         }) { "The default crystal timing has a built-in startup delay" }
 
         client {
-            ModuleCrystalAura2.Advanced.placeDelay.set(725)
-            ModuleCrystalAura2.Advanced.breakDelay.set(625)
-            ModuleCrystalAura2.enabled = true
-            ModuleCrystalAura2.enabled = false
-            ModuleCrystalAura2.enabled = true
-            ModuleCrystalAura2.enabled = false
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.set(725)
+            ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.set(625)
+            ModuleCrystalAura2.INSTANCE.enabled = true
+            ModuleCrystalAura2.INSTANCE.enabled = false
+            ModuleCrystalAura2.INSTANCE.enabled = true
+            ModuleCrystalAura2.INSTANCE.enabled = false
         }
         check(client {
-            ModuleCrystalAura2.Advanced.placeDelay.get() == 725 &&
-                ModuleCrystalAura2.Advanced.breakDelay.get() == 625
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.get() == 725 &&
+                ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.get() == 625
         }) { "Re-enabling the module overwrote the player's crystal timing" }
 
-        val savedTiming = client { ConfigSystem.serializeValueGroup(ModuleCrystalAura2) }
+        val savedTiming = client { ConfigSystem.serializeValueGroup(ModuleCrystalAura2.INSTANCE) }
         client {
-            ModuleCrystalAura2.Advanced.placeDelay.set(0)
-            ModuleCrystalAura2.Advanced.breakDelay.set(0)
-            ConfigSystem.deserializeValueGroup(ModuleCrystalAura2, savedTiming)
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.set(0)
+            ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.set(0)
+            ConfigSystem.deserializeValueGroup(ModuleCrystalAura2.INSTANCE, savedTiming)
         }
         check(client {
-            ModuleCrystalAura2.Advanced.placeDelay.get() == 725 &&
-                ModuleCrystalAura2.Advanced.breakDelay.get() == 625
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.get() == 725 &&
+                ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.get() == 625
         }) { "The config round-trip did not preserve custom crystal timing" }
         client {
-            ModuleCrystalAura2.Advanced.placeDelay.set(0)
-            ModuleCrystalAura2.Advanced.breakDelay.set(0)
+            ModuleCrystalAura2.INSTANCE.Advanced.placeDelay.set(0)
+            ModuleCrystalAura2.INSTANCE.Advanced.breakDelay.set(0)
         }
 
         // ---- placement rules agree with the game ----
@@ -158,8 +160,8 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val basesNow = CrystalAura2Spots.placementBases(target, 6f)
             val scored = basesNow.mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
             "target=${target.blockPosition()} bases=${basesNow.size} scored=${scored.size} " +
-                "minEff=${ModuleCrystalAura2.Advanced.minEfficiency.get()} " +
-                "maxSelf=${ModuleCrystalAura2.Advanced.maxSelfDamage.get()} " +
+                "minEff=${ModuleCrystalAura2.INSTANCE.Advanced.minEfficiency.get()} " +
+                "maxSelf=${ModuleCrystalAura2.INSTANCE.Advanced.maxSelfDamage.get()} " +
                 "dmg=${scored.map { it.targetDamage }} self=${scored.map { it.selfDamage }}"
         }
         println("[CrystalAura2] $diagnostics")
@@ -170,11 +172,11 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val oldHealth = player.health
             try {
                 player.health = 10f
-                ModuleCrystalAura2.Advanced.minHealth.set(20f)
+                ModuleCrystalAura2.INSTANCE.Advanced.minHealth.set(20f)
                 CrystalAura2Spots.scorePlacement(pedestal, target) == null
             } finally {
                 player.health = oldHealth
-                ModuleCrystalAura2.Advanced.minHealth.set(4f)
+                ModuleCrystalAura2.INSTANCE.Advanced.minHealth.set(4f)
             }
         }) { "A placement that would leave the player below MinHealth was accepted" }
 
@@ -183,11 +185,11 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         val healthBefore = targetHealth()
 
         client {
-            ModuleCrystalAura2.Advanced.showStage.set(true)
-            ModuleCrystalAura2.enabled = true
+            ModuleCrystalAura2.INSTANCE.Advanced.showStage.set(true)
+            ModuleCrystalAura2.INSTANCE.enabled = true
         }
-        check(client { ModuleCrystalAura2.running }) { "CrystalAura2 did not start" }
-        check(client { ModuleCrystalAura2.tag != null }) { "ShowStage did not expose a stage to the HUD" }
+        check(client { ModuleCrystalAura2.INSTANCE.running }) { "CrystalAura2 did not start" }
+        check(client { ModuleCrystalAura2.INSTANCE.tag != null }) { "ShowStage did not expose a stage to the HUD" }
 
         var crystalSeen = false
         var damaged = false
@@ -236,15 +238,15 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         }
 
         // ---- switching off clears the state ----
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
         check(client { ModuleCrystalAura2.currentStageForTest() == ModuleCrystalAura2.Stage.Idle }) {
             "The module kept a stage after being switched off"
         }
-        check(client { ModuleCrystalAura2.targetTracker.players.get() }) {
+        check(client { ModuleCrystalAura2.INSTANCE.targetTracker.players.get() }) {
             "Players are not targetable by default"
         }
-        check(client { ModuleCrystalAura2.targetTracker.monsters.get() }) {
+        check(client { ModuleCrystalAura2.INSTANCE.targetTracker.monsters.get() }) {
             "Monsters are not targetable by default"
         }
         check(client { ModuleCrystalAura2.renderedTargetForTest() == null }) {
@@ -252,7 +254,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         }
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("setblock ${origin.x + 2} ${origin.y - 1} ${origin.z + 3} minecraft:air")
@@ -262,7 +264,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         run("give $playerName minecraft:obsidian 64")
         ticks(20)
 
-        check(client { ModuleCrystalAura2.Advanced.basePlace.get() }) {
+        check(client { ModuleCrystalAura2.INSTANCE.Advanced.basePlace.get() }) {
             "Automatic obsidian bases are not enabled by default"
         }
         check(client { m ->
@@ -273,7 +275,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         val healthBefore = client { m ->
             (m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity).health
         }
-        client { ModuleCrystalAura2.enabled = true }
+        client { ModuleCrystalAura2.INSTANCE.enabled = true }
 
         var baseSeen = false
         var crystalSeen = false
@@ -320,11 +322,11 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         check(crystalSeen) { "The module placed a base but never placed a crystal on it ($baseDiag)" }
         check(basePresentWithFirstCrystal) { "A crystal appeared before its obsidian base" }
         check(damaged) { "The automatic base-and-crystal sequence did not damage the target" }
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("setblock ${origin.x + 2} ${origin.y - 1} ${origin.z + 3} minecraft:air")
@@ -335,7 +337,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         run("tp $playerName 0.5 ${origin.y} 0.5 0 0")
         run("summon husk 0.5 ${origin.y} 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
         ticks(20)
-        client { ModuleCrystalAura2.enabled = true }
+        client { ModuleCrystalAura2.INSTANCE.enabled = true }
         ticks(40)
         check(client { m -> m.level!!.entitiesForRendering().none { it is EndCrystal } }) {
             "A crystal appeared without any crystal item"
@@ -347,6 +349,12 @@ class CrystalAura2GameTest : SingleplayerGameTest({
                 BlockPos(origin.x + 4, origin.y + 2, origin.z + 8),
             ).none { level.getBlockState(it).block == Blocks.OBSIDIAN }
         }) { "Obsidian was placed even though there were no crystals to use it" }
+        client { ModuleCrystalAura2.INSTANCE.targetTracker.monsters.set(false) }
+        ticks(1)
+        check(client { ModuleCrystalAura2.currentStageForTest() == ModuleCrystalAura2.Stage.NoTarget }) {
+            "The selected monster remained a target after Monsters was turned off"
+        }
+        client { ModuleCrystalAura2.INSTANCE.targetTracker.monsters.set(true) }
         run("kill @e[type=minecraft:husk]")
         ticks(5)
         check(client { ModuleCrystalAura2.currentStageForTest() == ModuleCrystalAura2.Stage.NoTarget }) {
@@ -355,11 +363,11 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         check(client { ModuleCrystalAura2.renderedTargetForTest() == null }) {
             "The rendered target survived the target's removal"
         }
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("clear $playerName")
@@ -372,8 +380,8 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             (m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity).health
         }
         client {
-            ModuleCrystalAura2.breakEnabled.set(false)
-            ModuleCrystalAura2.enabled = true
+            ModuleCrystalAura2.INSTANCE.breakEnabled.set(false)
+            ModuleCrystalAura2.INSTANCE.enabled = true
         }
         var crystalSeen = false
         for (tick in 1..PLACE_WAIT_TICKS) {
@@ -392,11 +400,24 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
             target.health == healthBefore
         }) { "The target was damaged while Break was disabled" }
-        client { ModuleCrystalAura2.enabled = false }
+        run("clear $playerName")
+        ticks(3)
+        client {
+            ModuleCrystalAura2.INSTANCE.placeEnabled.set(false)
+            ModuleCrystalAura2.INSTANCE.breakEnabled.set(true)
+        }
+        for (tick in 1..PLACE_WAIT_TICKS) {
+            ticks(1)
+            if (client { m -> m.level!!.entitiesForRendering().none { it is EndCrystal } }) break
+        }
+        check(client { m -> m.level!!.entitiesForRendering().none { it is EndCrystal } }) {
+            "Break did not detonate an existing crystal with Place disabled and an empty inventory"
+        }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("fill ${origin.x - 4} ${origin.y} ${origin.z - 4} " +
@@ -428,10 +449,10 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         }
 
         // Only Players on: the husk must drop out and the fake player must be the one chosen.
-        client { ModuleCrystalAura2.targetTracker.selectTargetsForTest(targetPlayers = true, targetMonsters = false) }
-        client { ModuleCrystalAura2.enabled = true }
+        client { ModuleCrystalAura2.INSTANCE.targetTracker.selectTargetsForTest(true, false) }
+        client { ModuleCrystalAura2.INSTANCE.enabled = true }
         ticks(5)
-        val playerOnly = client { ModuleCrystalAura2.targetTracker.selectFirst() }
+        val playerOnly = client { ModuleCrystalAura2.INSTANCE.targetTracker.selectFirst() }
         check(playerOnly is RemotePlayer) {
             "With only Players selected the fake player was not chosen: ${targetReport()}"
         }
@@ -440,39 +461,39 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         // just been hit, so it may legitimately be skipped by the HurtTime filter this tick; the switch is what is
         // under test here, not whether the monster is momentarily attackable.
         client {
-            ModuleCrystalAura2.targetTracker.selectTargetsForTest(targetPlayers = false, targetMonsters = true)
+            ModuleCrystalAura2.INSTANCE.targetTracker.selectTargetsForTest(false, true)
         }
         ticks(5)
         val monsterOnly = client { m ->
-            val picked = ModuleCrystalAura2.targetTracker.selectFirst()
+            val picked = ModuleCrystalAura2.INSTANCE.targetTracker.selectFirst()
             picked to (picked === m.player)
         }
         check(monsterOnly.first !is RemotePlayer && !monsterOnly.second) {
             "With only Monsters selected a player was still chosen " +
                 "(picked=${monsterOnly.first?.javaClass?.simpleName}, " +
-                "kinds=${client { ModuleCrystalAura2.targetTracker.enemyKindsForTest() }}) " +
+                "kinds=${client { ModuleCrystalAura2.INSTANCE.targetTracker.enemyKindsForTest() }}) " +
                 targetReport()
         }
 
         // Both on: a player is preferred over a monster by the tracker's own priority.
         client {
-            ModuleCrystalAura2.targetTracker.selectTargetsForTest(targetPlayers = true, targetMonsters = true)
+            ModuleCrystalAura2.INSTANCE.targetTracker.selectTargetsForTest(true, true)
         }
         ticks(5)
-        val both = client { ModuleCrystalAura2.targetTracker.selectFirst() }
+        val both = client { ModuleCrystalAura2.INSTANCE.targetTracker.selectFirst() }
         check(both is RemotePlayer) {
             "With both switches on the player was not preferred: ${targetReport()}"
         }
 
         check(client { ModuleCrystalAura2.silentRotation() }) { "Silent rotation changed unexpectedly" }
-        client { ModuleCrystalAura2.targetTracker.reset() }
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.targetTracker.reset() }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
         command("fakeplayer clear")
         ticks(2)
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("clear $playerName")
@@ -480,16 +501,16 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         run("tp $playerName 0.5 ${origin.y} 0.5 0 0")
         run("summon husk 0.5 ${origin.y} 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
         ticks(20)
-        client { ModuleCrystalAura2.enabled = true }
+        client { ModuleCrystalAura2.INSTANCE.enabled = true }
         ticks(10)
         check(client { ModuleCrystalAura2.currentStageForTest() == ModuleCrystalAura2.Stage.NoCrystal }) {
             "Having no crystal item was not reported as NoCrystal"
         }
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
     }
 
-    context.restoring(ModuleCrystalAura2) {
+    context.restoring(ModuleCrystalAura2.INSTANCE) {
         run("kill @e[type=minecraft:husk]")
         run("kill @e[type=minecraft:end_crystal]")
         run("fill ${origin.x - 4} ${origin.y} ${origin.z - 4} " +
@@ -527,22 +548,22 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             val scored = basesNow.mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
             "playerArmor=${player.armorValue} targetArmor=${target.armorValue} " +
                 "bases=${basesNow.size} scored=${scored.size} raw=[$raw] " +
-                "minEff=${ModuleCrystalAura2.Advanced.minEfficiency.get()} " +
-                "maxSelf=${ModuleCrystalAura2.Advanced.maxSelfDamage.get()} " +
-                "minHealth=${ModuleCrystalAura2.Advanced.minHealth.get()} " +
+                "minEff=${ModuleCrystalAura2.INSTANCE.Advanced.minEfficiency.get()} " +
+                "maxSelf=${ModuleCrystalAura2.INSTANCE.Advanced.maxSelfDamage.get()} " +
+                "minHealth=${ModuleCrystalAura2.INSTANCE.Advanced.minHealth.get()} " +
                 "playerHealth=${player.health}"
         }
         println("[CrystalAura2-armoured] $armoured")
 
         val oldDefaultRejected = client { m ->
             val target = m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity
-            val previous = ModuleCrystalAura2.Advanced.maxSelfDamage.get()
+            val previous = ModuleCrystalAura2.INSTANCE.Advanced.maxSelfDamage.get()
             try {
-                ModuleCrystalAura2.Advanced.maxSelfDamage.set(2f)
+                ModuleCrystalAura2.INSTANCE.Advanced.maxSelfDamage.set(2f)
                 CrystalAura2Spots.placementBases(target, 4.5f)
                     .none { CrystalAura2Spots.scorePlacement(it, target) != null }
             } finally {
-                ModuleCrystalAura2.Advanced.maxSelfDamage.set(previous)
+                ModuleCrystalAura2.INSTANCE.Advanced.maxSelfDamage.set(previous)
             }
         }
         check(oldDefaultRejected) {
@@ -557,7 +578,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
         val healthBefore = client { m ->
             (m.level!!.entitiesForRendering().first { it.type == EntityTypes.HUSK } as LivingEntity).health
         }
-        client { ModuleCrystalAura2.enabled = true }
+        client { ModuleCrystalAura2.INSTANCE.enabled = true }
         var damaged = false
         var stageSeen: ModuleCrystalAura2.Stage? = null
         for (tick in 1..PLACE_WAIT_TICKS) {
@@ -575,7 +596,7 @@ class CrystalAura2GameTest : SingleplayerGameTest({
             "An armoured player fighting an armoured target was never acted on " +
                 "(stage: $stageSeen, probe: $armoured)"
         }
-        client { ModuleCrystalAura2.enabled = false }
+        client { ModuleCrystalAura2.INSTANCE.enabled = false }
         ticks(3)
     }
 

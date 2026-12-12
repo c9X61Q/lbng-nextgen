@@ -96,7 +96,7 @@ internal class HudPaint(
         }
     }
 
-    /** A translucent panel using the original HUD's neutral black surface. */
+    /** A solid surface with an optional hairline border. */
     fun panel(
         left: Float,
         top: Float,
@@ -104,9 +104,10 @@ internal class HudPaint(
         bottom: Float,
         radius: Float = RADIUS_PANEL,
         tint: Color4b = GLASS_TINT,
+        border: Color4b = Color4b.TRANSPARENT,
     ) {
         if (right - left <= 1f || bottom - top <= 1f) return
-        graphics.drawRoundedRect(left, top, right, bottom, radius, tint)
+        graphics.drawRoundedRect(left, top, right, bottom, radius, tint, outlineColor = border)
     }
 
     /** The faint light that collects along the top curve of a pane. Not a gradient band: it fades in both axes. */
@@ -175,7 +176,9 @@ internal class HudPaint(
 
     /** [text], shortened with an ellipsis so it never spills out of its pane. */
     fun fit(text: String, maxWidth: Float, textScale: Float = 1f): String {
-        if (maxWidth <= 0f || width(text, textScale) <= maxWidth) return text
+        if (maxWidth <= 0f) return ""
+        if (width(text, textScale) <= maxWidth) return text
+        if (width("…", textScale) > maxWidth) return ""
         var end = text.length
         while (end > 0 && width(text.substring(0, end) + "…", textScale) > maxWidth) end--
         return text.substring(0, end) + "…"

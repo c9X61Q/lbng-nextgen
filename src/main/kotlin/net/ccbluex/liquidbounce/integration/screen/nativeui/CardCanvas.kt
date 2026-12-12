@@ -376,13 +376,14 @@ internal class GuiCardCanvas(
 @Suppress("TooManyFunctions")
 internal class WorldCardCanvas(
     private val environment: WorldRenderEnvironment,
+    private val textMeasurements: TextMeasurementCache,
 ) : CardCanvas {
 
     override var decorativeDetails: Boolean = true
 
-    /** `x, y` pairs of the card's solid geometry, reused every frame so a repaint allocates nothing. */
-    private val positions = FloatArray(DEFAULT_VERTEX_CAPACITY * 2)
-    private val colors = IntArray(DEFAULT_VERTEX_CAPACITY)
+    /** `x, y` pairs and colors of the card's solid geometry, reused between cards. */
+    private var positions = FloatArray(DEFAULT_VERTEX_CAPACITY * 2)
+    private var colors = IntArray(DEFAULT_VERTEX_CAPACITY)
     private var vertexCount = 0
 
     /**
@@ -424,11 +425,7 @@ internal class WorldCardCanvas(
         return font.height * font.scaleToVanillaFont * scale
     }
 
-    override fun textWidth(text: String, scale: Float): Float {
-        if (text.isEmpty()) return 0f
-        val font = FontManager.FONT_RENDERER
-        return font.getStringWidth(text.asPlainText(), font.scaleToVanillaFont * scale)
-    }
+    override fun textWidth(text: String, scale: Float): Float = textMeasurements.width(text, scale)
 
     override fun quad(
         left: Float,
@@ -478,7 +475,7 @@ internal class WorldCardCanvas(
         // the screen-space pipeline, which must not sample or write the world's depth buffer.
         environment.drawCustomMeshTextured(
             GlassBackdrop.worldTexture(),
-            pipeline = ClientRenderPipelines.LiquidGlassWorld,
+            pipeline = ClientRenderPipelines.FrostedGlassWorld,
         ) { pose ->
             addVertex(pose, left, top, 0f).setUv(0f, 0f).setColor(tint.argb)
                 .setUv1(encodedWidth, encodedHeight).setUv2(encodedRadius, encodedBody).setLineWidth(encodedDensity)
@@ -821,7 +818,10 @@ internal class WorldCardCanvas(
         // A clipped sliver collapses to a line; submitting it would only cost vertices.
         if (abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < MIN_TRIANGLE_AREA) return
         val index = vertexCount
-        if (index + 3 > colors.size) return
+        if (index + 3 > colors.size) {
+            colors = colors.copyOf(colors.size * 2)
+            positions = positions.copyOf(positions.size * 2)
+        }
         positions[index * 2] = ax
         positions[index * 2 + 1] = ay
         colors[index] = aColor

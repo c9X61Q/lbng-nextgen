@@ -61,6 +61,9 @@ object ModuleClickGui :
     internal val nativeWorldDistance: Float
         get() = worldDistance
 
+    internal val nativeGridSize: Int
+        get() = Snapping.gridSize
+
     private val worldDistance by float("WorldDistance", 3.2f, 1.5f..6f, "m")
 
     @Suppress("UnusedPrivateProperty")
@@ -84,7 +87,7 @@ object ModuleClickGui :
     object Snapping : ToggleableValueGroup(this, "Snapping", true) {
 
         @Suppress("UnusedPrivateProperty", "unused")
-        private val gridSize by int("GridSize", 10, 1..100, "px").onChanged {
+        internal val gridSize by int("GridSize", 10, 1..100, "px").onChanged {
             EventManager.callEvent(ClickGuiValueChangeEvent(ModuleClickGui))
         }
 
@@ -151,11 +154,11 @@ object ModuleClickGui :
     }
 
     fun isPanelExpanded(tag: String): Boolean = panelExpandedStates.getOrPut(tag) {
-        expandedPanels.boolean(tag, true)
+        expandedPanels.boolean(tag, false)
     }.get()
 
     fun setPanelExpanded(tag: String, expanded: Boolean) {
-        panelExpandedStates.getOrPut(tag) { expandedPanels.boolean(tag, true) }.set(expanded)
+        panelExpandedStates.getOrPut(tag) { expandedPanels.boolean(tag, false) }.set(expanded)
     }
 
     fun isModuleExpanded(name: String): Boolean = moduleExpandedStates.getOrPut(name) {

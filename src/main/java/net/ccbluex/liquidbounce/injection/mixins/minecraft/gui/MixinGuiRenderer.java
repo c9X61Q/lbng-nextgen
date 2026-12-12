@@ -23,9 +23,10 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DOffscreenRenderer;
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud;
-import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen;
+import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeDeskPetScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeMusicScreen;
+import net.ccbluex.liquidbounce.integration.screen.nativeui.NativePositionEditorScreen;
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen;
 import net.ccbluex.liquidbounce.render.engine.GlassBackdrop;
 import net.ccbluex.liquidbounce.render.gui.GuiCircleLutAtlas;
 import net.minecraft.client.Minecraft;
@@ -47,20 +48,14 @@ public abstract class MixinGuiRenderer {
         // GUI state is extracted before the level renders, so this - not the screen's extraction callback - is the
         // first point in the frame where the main target holds the scene the glass has to frost.
         Minecraft client = Minecraft.getInstance();
-        if (client.gui.screen() instanceof NativeClickGuiScreen clickGui) {
+        if (client.gui.screen() instanceof SimpleClickGuiScreen clickGui) {
             GlassBackdrop.onGuiDraw(!clickGui.isWorldMode());
             return;
         }
-        // The music player is a window over the game: it samples the backdrop like any other pane, but it does not
-        // frost the whole frame, because the scene around it is meant to stay visible.
-        if (client.gui.screen() instanceof NativeMusicScreen) {
-            GlassBackdrop.onGuiDraw(false);
-            return;
-        }
-        // The native HUD floats over the game the same way, and it has no screen to hook, so it asks for the capture
-        // from here: one blurred scene per frame serves every pill, and the flat interface would otherwise frost the
-        // wrong frame.
-        if (ModuleHud.INSTANCE.isVisible()) {
+        // These screens blur their own surfaces and keep the rest of the scene sharp.
+        if (client.gui.screen() instanceof NativeMusicScreen
+            || client.gui.screen() instanceof NativeDeskPetScreen
+            || client.gui.screen() instanceof NativePositionEditorScreen) {
             GlassBackdrop.onGuiDraw(false);
         }
     }

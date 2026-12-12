@@ -21,18 +21,18 @@ package net.ccbluex.liquidbounce.features.hud
 /** Theme zoom is GUI scale * 50%; the native HUD uses a 1.5x multiple of those dimensions. */
 internal fun originalHudPx(value: Float, scale: Float = 1f): Float = value * 0.75f * scale
 
-/** Dimensions from the Svelte theme, in CSS pixels, before its zoom is applied. */
-internal object OriginalHudMetrics {
-    const val NOTIFICATION_WIDTH = 300f
-    const val NOTIFICATION_OUTER_WIDTH = 320f
-    const val NOTIFICATION_ICON = 40f
+/** Dimensions in theme pixels before HUD and Minecraft GUI scaling. */
+internal object HudMetrics {
+    const val NOTIFICATION_WIDTH = 278f
+    const val NOTIFICATION_ICON = 32f
     const val NOTIFICATION_PADDING = 10f
-    const val NOTIFICATION_HEIGHT = 60f
+    const val NOTIFICATION_HEIGHT = 52f
 }
 
+internal data class ArrayListItem(val moduleName: String, val label: String, val tag: String?)
+
 internal data class OriginalArrayRow(
-    val name: String,
-    val tag: String?,
+    val item: ArrayListItem,
     val left: Float,
     val top: Float,
     val right: Float,
@@ -43,23 +43,21 @@ internal data class OriginalArrayRow(
 }
 
 internal fun originalArrayListRows(
-    modules: List<Pair<String, String?>>,
+    modules: List<ArrayListItem>,
     right: Float,
     top: Float,
     lineHeight: Float,
     scale: Float = 1f,
-    measure: (String) -> Float,
+    maximumWidth: Float = Float.MAX_VALUE,
+    measure: (ArrayListItem) -> Float,
 ): List<OriginalArrayRow> {
-    val sorted = modules.map { (name, tag) ->
-        val text = name + tag?.let { " $it" }.orEmpty()
-        Triple(name, tag, measure(text) + originalHudPx(20f, scale))
-    }.sortedByDescending { it.third }
+    val sorted = modules.map { item ->
+        item to (measure(item) + originalHudPx(31f, scale)).coerceAtMost(maximumWidth)
+    }.sortedByDescending { it.second }
     var y = top
-    return sorted.map { (name, tag, width) ->
-        val row = OriginalArrayRow(
-            name, tag, right - width, y, right, y + lineHeight + originalHudPx(10f, scale),
-        )
-        y = row.bottom
+    return sorted.map { (item, width) ->
+        val row = OriginalArrayRow(item, right - width, y, right, y + lineHeight + originalHudPx(7f, scale))
+        y = row.bottom + originalHudPx(3f, scale)
         row
     }
 }

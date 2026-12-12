@@ -12,12 +12,11 @@ package net.ccbluex.liquidbounce.features.hud
 
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
-import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleUiTheme
 import net.ccbluex.liquidbounce.integration.screen.nativeui.Strings
 import net.ccbluex.liquidbounce.integration.screen.nativeui.moduleDisplayName
 import net.ccbluex.liquidbounce.integration.screen.nativeui.ui
-import net.ccbluex.liquidbounce.render.drawRoundedRect
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
+import net.ccbluex.liquidbounce.features.hud.AmberHudPalette as Colors
 
 internal object HudNotifications {
     private class Entry(
@@ -54,36 +53,42 @@ internal object HudNotifications {
         entries.removeIf { now - it.born > lifetime + SLIDE_MILLIS }
         val bottom = paint.screenHeight - paint.px(42f)
         val visible = entries.take(settings.maximum)
-        val cardHeight = paint.px(OriginalHudMetrics.NOTIFICATION_HEIGHT)
-        val gap = paint.px(10f)
+        val cardHeight = paint.px(HudMetrics.NOTIFICATION_HEIGHT)
+        val gap = paint.px(7f)
+        val padding = paint.px(HudMetrics.NOTIFICATION_PADDING)
+        val iconSize = paint.px(HudMetrics.NOTIFICATION_ICON)
+        val inset = paint.px(12f)
+        val width = minOf(paint.px(HudMetrics.NOTIFICATION_WIDTH), paint.screenWidth - 2f * inset)
         val firstTop = bottom - visible.size * cardHeight - (visible.size - 1) * gap
         visible.forEachIndexed { index, entry ->
             val age = now - entry.born
-            val present = when {
+            val progress = when {
                 age < SLIDE_MILLIS -> age.toFloat() / SLIDE_MILLIS
                 age > lifetime -> 1f - (age - lifetime).toFloat() / SLIDE_MILLIS
                 else -> 1f
             }.coerceIn(0f, 1f)
+            val present = progress * progress * (3f - 2f * progress)
             if (present <= 0.01f) return@forEachIndexed
             val top = firstTop + index * (cardHeight + gap)
             if (top < 0f) return@forEachIndexed
-            val right = paint.screenWidth - paint.px(6f) + (1f - present) * paint.px(30f)
-            val left = right - paint.px(OriginalHudMetrics.NOTIFICATION_OUTER_WIDTH)
-            paint.panel(left, top, right, top + cardHeight, radius = paint.px(5f),
-                tint = OriginalHudPalette.panel.fade(present))
-            val iconColor = severityColor(entry.severity).fade(present)
-            paint.graphics.drawRoundedRect(left + paint.px(10f), top + paint.px(10f),
-                left + paint.px(50f), top + paint.px(50f), paint.px(4f), iconColor)
-            drawIcon(paint, entry.severity, left + paint.px(10f), top + paint.px(10f), present)
-            paint.text(paint.fit(entry.title, paint.px(250f)), left + paint.px(60f), top + paint.px(10f),
-                SimpleUiTheme.text.fade(present))
-            paint.text(paint.fit(entry.message, paint.px(250f), MESSAGE_SCALE), left + paint.px(60f),
-                top + paint.px(33f), SimpleUiTheme.secondary.fade(present), MESSAGE_SCALE)
+            val right = paint.screenWidth - inset + (1f - present) * paint.px(24f)
+            val left = right - width
+            paint.panel(left, top, right, top + cardHeight, paint.px(8f),
+                Colors.PANEL.fade(present), Colors.BORDER.fade(present))
+            val colors = severityColors(entry.severity)
+            val iconX = left + padding
+            val iconY = top + (cardHeight - iconSize) / 2f
+            paint.panel(iconX, iconY, iconX + iconSize, iconY + iconSize, paint.px(6f), colors.fill.fade(present))
+            drawIcon(paint, entry.severity, iconX, iconY, colors.ink.fade(present))
+            val textX = iconX + iconSize + padding
+            val available = right - textX - padding
+            paint.text(paint.fit(entry.title, available), textX, top + paint.px(8f), Colors.TEXT.fade(present))
+            paint.text(paint.fit(entry.message, available, MESSAGE_SCALE), textX, top + paint.px(29f),
+                Colors.MUTED_TEXT.fade(present), MESSAGE_SCALE)
         }
     }
 
-    private fun drawIcon(paint: HudPaint, severity: NotificationEvent.Severity, x: Float, y: Float, alpha: Float) {
-        val ink = SimpleUiTheme.text.fade(alpha)
+    private fun drawIcon(paint: HudPaint, severity: NotificationEvent.Severity, x: Float, y: Float, ink: Color4b) {
         val icon = when (severity) {
             NotificationEvent.Severity.SUCCESS -> Icon("notification-success", 17f, 12f)
             NotificationEvent.Severity.ERROR -> Icon("notification-error", 14f, 12f)
@@ -91,22 +96,26 @@ internal object HudNotifications {
             NotificationEvent.Severity.ENABLED, NotificationEvent.Severity.DISABLED ->
                 Icon("notification-toggle", 18f, 10f)
         }
-        paint.artwork(icon.name, x + paint.px(40f - icon.width) / 2f,
-            y + paint.px(40f - icon.height) / 2f, paint.px(icon.width), paint.px(icon.height), ink)
+        val size = HudMetrics.NOTIFICATION_ICON
+        paint.artwork(icon.name, x + paint.px(size - icon.width) / 2f,
+            y + paint.px(size - icon.height) / 2f, paint.px(icon.width), paint.px(icon.height), ink)
         if (severity == NotificationEvent.Severity.ENABLED || severity == NotificationEvent.Severity.DISABLED) {
             val fraction = if (severity == NotificationEvent.Severity.ENABLED) 0.62f else 0.38f
-            val centreX = x + paint.px(40f) * fraction
-            paint.graphics.drawRoundedRect(centreX - paint.px(5f), y + paint.px(15f),
-                centreX + paint.px(5f), y + paint.px(25f), paint.px(5f), ink)
+            val centreX = x + paint.px(size) * fraction
+            paint.dot(centreX, y + paint.px(size) / 2f, paint.px(4.5f), ink)
         }
     }
 
     private data class Icon(val name: String, val width: Float, val height: Float)
 
-    private fun severityColor(severity: NotificationEvent.Severity): Color4b = when (severity) {
-        NotificationEvent.Severity.SUCCESS, NotificationEvent.Severity.ENABLED -> SimpleUiTheme.success
-        NotificationEvent.Severity.ERROR, NotificationEvent.Severity.DISABLED -> SimpleUiTheme.error
-        NotificationEvent.Severity.INFO -> SimpleUiTheme.accent
+    private data class SeverityColors(val ink: Color4b, val fill: Color4b)
+
+    private fun severityColors(severity: NotificationEvent.Severity): SeverityColors = when (severity) {
+        NotificationEvent.Severity.SUCCESS, NotificationEvent.Severity.ENABLED ->
+            SeverityColors(Colors.GREEN, Colors.GREEN_CHIP)
+        NotificationEvent.Severity.ERROR, NotificationEvent.Severity.DISABLED ->
+            SeverityColors(Colors.CORAL, Colors.CORAL_CHIP)
+        NotificationEvent.Severity.INFO -> SeverityColors(Colors.AMBER, Colors.AMBER_CHIP)
     }
 
     private const val SLIDE_MILLIS = 160L
