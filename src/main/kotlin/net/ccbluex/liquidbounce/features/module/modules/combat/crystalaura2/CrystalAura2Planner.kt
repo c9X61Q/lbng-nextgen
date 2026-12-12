@@ -47,9 +47,11 @@ import net.ccbluex.liquidbounce.utils.raytracing.isLookingAtEntity
 import net.ccbluex.liquidbounce.utils.raytracing.raytraceBlock
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 
 /**
  * One step of the loop: look at a target, decide which crystal would pay off, turn towards it silently, and act only
@@ -94,14 +96,26 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
             return Stage.Idle
         }
 
-        val target = ModuleCrystalAura2.targetTracker.selectFirst()
+        val mode = ModuleCrystalAura2.comboMode()
+        val tracker = ModuleCrystalAura2.targetTracker
+        val target = tracker.target?.takeIf {
+            it.isAlive && CrystalAura2Combos.keepsTarget(it, mode) &&
+                (CrystalAura2Combos.awaitingSwordFollowUp() || tracker.validate(it))
+        } ?: tracker.selectFirst(LivingEntity::isAlive)
+        if (target != null || CrystalAura2Combos.ownsAnchorSequence(mode)) {
+            if (mode != ModuleCrystalAura2.ComboMode.None) {
+                CrystalAura2Combos.tick(target, mode)?.let {
+                    if (it in COMBO_ACTIVE_STAGES) return it
+                }
+            } else {
+                CrystalAura2Combos.reset()
+            }
+        } else {
+            CrystalAura2Combos.reset()
+        }
         if (target == null) {
             ModuleCrystalAura2.clearTarget()
             return Stage.NoTarget
-        }
-        val mode = ModuleCrystalAura2.comboMode()
-        if (mode != ModuleCrystalAura2.ComboMode.None) {
-            CrystalAura2Combos.tick(target, mode)?.let { return it }
         }
         if (!ModuleCrystalAura2.placeReady() && !ModuleCrystalAura2.breakReady() &&
             !ModuleCrystalAura2.basePlaceReady()
@@ -147,8 +161,9 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
     private fun detonationStep(target: LivingEntity): Step? {
         if (!ModuleCrystalAura2.breakEnabled.get() || !ModuleCrystalAura2.breakReady()) return null
 
-        val reached = ModuleCrystalAura2.range.get().toDouble()
-        val best = CrystalAura2Spots.crystalsAround(target.position(), reached)
+        val reached = minOf(ModuleCrystalAura2.range.get().toDouble(), player.entityInteractionRange())
+        val best = CrystalAura2Spots.crystalsAround(target.position(), ModuleCrystalAura2.range.get().toDouble())
+            .filter { it.boundingBox.distanceToSqr(player.eyePosition) <= reached * reached }
             .mapNotNull(CrystalAura2Spots::scoreDetonation)
             .maxByOrNull { it.efficiency }
             ?: return null
@@ -168,7 +183,7 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
             val serverRotation = RotationManager.serverRotation
             if (isLookingAtEntity(best.crystal, reached, serverRotation) == null) return@resolve null
             if (!ModuleCrystalAura2.breakReady()) return@resolve null
-            attackEntity(best.crystal, SwingMode.DO_NOT_HIDE)
+            if (!attackEntity(best.crystal, SwingMode.DO_NOT_HIDE)) return@resolve null
             ModuleCrystalAura2.markBroke()
             Unit
         }
@@ -184,7 +199,8 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
         }
         val reached = ModuleCrystalAura2.range.get().toDouble()
         val bases = CrystalAura2Spots.placementBases(target, ModuleCrystalAura2.range.get())
-        val best = bases
+        val best = bases.asSequence()
+            .filter { !CrystalAura2Combos.awaitingSwordFollowUp() || canReachPlacedCrystal(it) }
             .mapNotNull { CrystalAura2Spots.scorePlacement(it, target) }
             // The reference implementation picks the most efficient direct placement, and only falls back to placing
             // an obsidian base when no direct spot is worth using.
@@ -209,6 +225,12 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
 
         ModuleCrystalAura2.showTarget(best.base)
         return resolve(aimed.rotation) { placeCrystal(best.base, side, slot, reached) }
+    }
+
+    private fun canReachPlacedCrystal(base: BlockPos): Boolean {
+        val reach = minOf(ModuleCrystalAura2.range.get().toDouble(), player.entityInteractionRange())
+        val box = EntityTypes.END_CRYSTAL.dimensions.makeBoundingBox(Vec3.atBottomCenterOf(base.above()))
+        return box.distanceToSqr(player.eyePosition) <= reach * reach
     }
 
     private fun placeCrystal(
@@ -325,6 +347,7 @@ internal object CrystalAura2Planner : MinecraftShortcuts {
 
     /** Degrees the server rotation may differ from the aim before an action is allowed to leave. */
     private const val AIM_TOLERANCE = 1.0f
+    private val COMBO_ACTIVE_STAGES = setOf(Stage.Rotating, Stage.Acting, Stage.Waiting, Stage.TimedOut)
     private const val MAX_BASE_AIM_ATTEMPTS = 8
 
 }

@@ -28,15 +28,20 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.Modu
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.entity.getDamageFromExplosion
 import net.ccbluex.liquidbounce.utils.math.topCenter
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.minecraft.client.player.RemotePlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.RespawnAnchorBlock
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.Vec3
 import net.minecraft.network.protocol.game.ServerboundAttackPacket
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class CrystalAura2ComboGameTest : SingleplayerGameTest({
@@ -192,16 +197,20 @@ class CrystalAura2ComboGameTest : SingleplayerGameTest({
                 }
                 val guardPresent = guard?.let { !level.getBlockState(it).isAir } == true
                 val reduction = if (guardPresent && guardReduction == null) {
-                    val unguarded = m.player!!.getDamageFromExplosion(
+                    val probe = RemotePlayer(level, m.player!!.gameProfile).apply {
+                        setPos(m.player!!.position().add(0.0, 0.0, 2.0))
+                        abilities.invulnerable = false
+                    }
+                    val unguarded = probe.getDamageFromExplosion(
                         currentAnchor!!.topCenter,
                         power = 5f,
-                        maxBlastResistance = 9f,
+                        exclude = listOfNotNull(currentAnchor, guard).toSet(),
                     )
-                    val guarded = m.player!!.getDamageFromExplosion(
+                    val guarded = probe.getDamageFromExplosion(
                         currentAnchor.topCenter,
                         power = 5f,
+                        exclude = setOf(currentAnchor),
                         include = guard,
-                        maxBlastResistance = 9f,
                     )
                     guarded to unguarded
                 } else {
@@ -231,7 +240,11 @@ class CrystalAura2ComboGameTest : SingleplayerGameTest({
             }
             detonated = detonated || (fullCharge && frame.exploded)
             pearlSeen = pearlSeen || frame.pearl
-            teleported = teleported || frame.playerPosition.distanceTo(playerStart) > 1.0
+            if (detonated && !teleported) {
+                teleported = client {
+                    currentAnchor?.let(CrystalAura2Spots::craterFloor)?.let(CrystalAura2Spots::isInCrater) == true
+                }
+            }
             crystalSeen = crystalSeen || frame.crystal
             crystalGone = crystalGone || (crystalSeen && !frame.crystal)
             if (crystalGone && teleported && detonated) break
@@ -254,6 +267,11 @@ class CrystalAura2ComboGameTest : SingleplayerGameTest({
         check(teleported) { "The pearl phase finished without moving the player into the crater ($stages)" }
         check(crystalSeen) { "The anchor-pearl sequence never placed its follow-up crystal ($stages)" }
         check(crystalGone) { "The follow-up crystal was not detonated ($stages)" }
+        val anchorsLeft = client { it.player!!.inventory.countItem(Items.RESPAWN_ANCHOR) }
+        ticks(16)
+        check(client { it.player!!.inventory.countItem(Items.RESPAWN_ANCHOR) } == anchorsLeft) {
+            "The combo started another anchor after the crystal follow-up"
+        }
         check(swinging) { "The anchor sequence never started a local hand swing" }
         client { ModuleCrystalAura2.enabled = false }
         ticks(3)
@@ -262,11 +280,12 @@ class CrystalAura2ComboGameTest : SingleplayerGameTest({
     context.restoring(ModuleCrystalAura2) {
         prepareFight("timeout")
         run("give $playerName minecraft:iron_sword 1")
-        run("give $playerName minecraft:end_crystal 64")
         run("summon husk 0.5 ${origin.y} 2.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
+        run("attribute @e[type=minecraft:husk,limit=1] minecraft:knockback_resistance base set 1")
         strengthenTarget()
         ticks(20)
         client {
+            ModuleCrystalAura2.placeEnabled.set(false)
             ModuleCrystalAura2.Combo.maxDuration.set(100)
             ModuleCrystalAura2.Combo.actionDelay.set(250)
             ModuleCrystalAura2.Combo.mode.set(ModuleCrystalAura2.ComboMode.SwordCrystal)
@@ -285,6 +304,103 @@ class CrystalAura2ComboGameTest : SingleplayerGameTest({
         ticks(3)
     }
 })
+
+class CrystalAura2PhysicalSwordGameTest : SingleplayerGameTest({
+    run("time set noon")
+    run("difficulty easy")
+    run("gamerule minecraft:natural_health_regeneration false")
+
+    context.restoring(ModuleCrystalAura2) {
+        prepareFight("sword-airborne")
+        val y = origin.y
+        run("setblock 0 ${y - 1} 0 minecraft:bedrock")
+        run("setblock -1 ${y - 1} 2 minecraft:obsidian")
+        run("setblock 1 ${y - 1} 2 minecraft:obsidian")
+        run("give $playerName minecraft:iron_sword 1")
+        run("item replace entity $playerName weapon.offhand with minecraft:end_crystal 64")
+        run("summon husk 0.5 $y 2.2 {Silent:1b,PersistenceRequired:1b}")
+        run("attribute @e[type=minecraft:husk,limit=1] minecraft:movement_speed base set 0")
+        run("attribute @e[type=minecraft:husk,limit=1] minecraft:knockback_resistance base set 0")
+        strengthenTarget()
+        ticks(20)
+
+        val server = client { it.singleplayerServer!! }
+        val targetId = client { target(it.level!!.entitiesForRendering()).id }
+        val swordAttacks = AtomicInteger()
+        val frames = ConcurrentLinkedQueue<PhysicalSwordFrame>()
+        val recording = AtomicBoolean(true)
+        ServerTickEvents.END_LEVEL_TICK.register { world ->
+            if (recording.get() && world == server.overworld()) {
+                val mob = world.getEntity(targetId) as? LivingEntity ?: return@register
+                val crystals = world.getEntitiesOfClass(EndCrystal::class.java, mob.boundingBox.inflate(10.0))
+                frames += PhysicalSwordFrame(
+                    world.gameTime, mob.y, mob.onGround(), mob.health, crystals.map { it.id }.toSet(), swordAttacks.get(),
+                )
+            }
+        }
+
+        val listener = object : EventListener {}
+        val clientTrace = ArrayList<String>()
+        try {
+            listener.on(PacketEvent::class.java) { event ->
+                if (event.origin == TransferOrigin.OUTGOING &&
+                    event.packet is ServerboundAttackPacket && event.packet.entityId == targetId
+                ) {
+                    swordAttacks.incrementAndGet()
+                }
+            }.use {
+                ticks(3)
+                client {
+                    ModuleCrystalAura2.Advanced.basePlace.set(false)
+                    ModuleCrystalAura2.Combo.mode.set(ModuleCrystalAura2.ComboMode.SwordCrystal)
+                    ModuleCrystalAura2.enabled = true
+                }
+                repeat(45) {
+                    ticks(1)
+                    clientTrace += client { m ->
+                        val stage = ModuleCrystalAura2.currentStageForTest()
+                        val crystals = m.level!!.entitiesForRendering().filterIsInstance<EndCrystal>()
+                        val eye = m.player!!.eyePosition
+                        "$stage:${crystals.map { it.id to "%.2f".format(kotlin.math.sqrt(it.boundingBox.distanceToSqr(eye))) }}"
+                    }
+                }
+            }
+        } finally {
+            recording.set(false)
+        }
+
+        val trace = frames.toList()
+        val start = trace.first()
+        check(start.grounded && start.crystals.isEmpty()) { "The arena must start grounded and crystal-free" }
+        val lift = trace.indexOfFirst {
+            it.swordAttacks == 1 && it.health < start.health && !it.grounded && it.y > start.y + 0.035
+        }
+        check(lift >= 0) { "The sword did not launch the target: $trace" }
+        check(trace.take(lift).none { it.crystals.isNotEmpty() }) { "A crystal appeared before the sword launch" }
+        val afterLaunch = trace.drop(lift)
+        val landing = afterLaunch.indexOfFirst { it.grounded }
+        check(landing > 0) { "The launched target did not land: $trace" }
+        val airborne = afterLaunch.take(landing)
+        val placed = airborne.flatMap { it.crystals }.toSet()
+        val detonated = placed - airborne.last().crystals
+        println("[CrystalAura2-sword-airborne] airborneTicks=$landing peakLift=${airborne.maxOf { it.y } - start.y} " +
+            "placed=$placed detonated=$detonated")
+        check(airborne.all { it.swordAttacks == 1 }) { "The sword interrupted the airborne crystal follow-up" }
+        check(placed.size >= 2 && detonated.size >= 2) {
+            "Before landing, the module placed ${placed.size} and detonated ${detonated.size} crystals " +
+                "(server=$airborne, client=$clientTrace)"
+        }
+    }
+})
+
+private data class PhysicalSwordFrame(
+    val tick: Long,
+    val y: Double,
+    val grounded: Boolean,
+    val health: Float,
+    val crystals: Set<Int>,
+    val swordAttacks: Int,
+)
 
 private data class Frame(
     val stage: ModuleCrystalAura2.Stage,
@@ -321,6 +437,9 @@ private fun GameTestScope.prepareFight(label: String) {
     run("effect give $playerName minecraft:resistance 120 4 true")
     run("fill ${origin.x - 6} ${origin.y} ${origin.z - 6} " +
         "${origin.x + 6} ${origin.y + 4} ${origin.z + 8} minecraft:air")
+    val ground = origin.y - 1
+    run("fill ${origin.x - 6} $ground ${origin.z - 6} " +
+        "${origin.x + 6} $ground ${origin.z + 8} minecraft:grass_block")
     run("tp $playerName 0.5 ${origin.y} 0.5 0 0")
     println("[CrystalAura2-$label] prepared a real integrated-server fight")
 }
