@@ -5,9 +5,8 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.world.telly;
 
-import net.ccbluex.liquidbounce.event.EventState;
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
-import net.ccbluex.liquidbounce.event.events.PlayerNetworkMovementTickEvent;
+import net.ccbluex.liquidbounce.event.events.PacketEvent;
 import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
@@ -32,6 +31,8 @@ import net.ccbluex.liquidbounce.utils.kotlin.Priority;
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
@@ -50,13 +51,17 @@ public final class ModuleTelly extends ClientModule {
     private ModuleTelly() {
         super("Telly", ModuleCategories.WORLD);
         on(MovementInputEvent.class, this::handleMovement);
-        on(RotationUpdateEvent.class, event -> preparePlacement());
-        on(PlayerNetworkMovementTickEvent.class, event -> {
-            if (event.getState() == EventState.POST) {
-                place();
-            }
+        on(RotationUpdateEvent.class, event -> {
+            // Use the last reported position and look, before this tick's movement.
+            place();
+            preparePlacement();
         });
         on(WorldChangeEvent.class, event -> reset());
+        on(PacketEvent.class, event -> {
+            if (event.getPacket() instanceof ClientboundPlayerPositionPacket) {
+                getMc().execute(this::reset);
+            }
+        });
     }
 
     private void handleMovement(MovementInputEvent event) {
@@ -68,6 +73,11 @@ public final class ModuleTelly extends ClientModule {
         if (planner.updateInput(player, event.getDirectionalInput(), findBlock(player) != null)) {
             event.setJump(true);
         }
+        if (target != null && !player.onGround()) {
+            // Coast through the placement window instead of accelerating into the
+            // temporary building look. The real input and resulting motion agree.
+            event.setDirectionalInput(DirectionalInput.NONE);
+        }
     }
 
     private void preparePlacement() {
@@ -76,15 +86,23 @@ public final class ModuleTelly extends ClientModule {
             reset();
             return;
         }
-        target = planner.findTarget(player);
+        var integratedServer = getMc().getSingleplayerServer();
+        boolean online = integratedServer == null || integratedServer.isPublished();
+        target = planner.findTarget(player, online ? bridgeRotation : null);
         if (target != null) {
-            bridgeRotation = target.getRotation();
-        } else if (!planner.isAirborne(player)) {
+            Rotation desired = target.getRotation();
+            Rotation from = bridgeRotation == null ? desired : bridgeRotation;
+            bridgeRotation = new Rotation(
+                from.yaw() + Mth.clamp(Mth.wrapDegrees(desired.yaw() - from.yaw()), -25f, 25f),
+                from.pitch() + Mth.clamp(desired.pitch() - from.pitch(), -25f, 25f), false
+            );
+        } else if (!planner.isActive()) {
             bridgeRotation = null;
         }
         if (bridgeRotation != null) {
+            MovementCorrection movementCorrection = online ? MovementCorrection.SILENT : MovementCorrection.OFF;
             RotationManager.INSTANCE.setRotationTarget(
-                new RotationTarget(bridgeRotation, null, List.of(), 1, 1f, true, MovementCorrection.OFF, null),
+                new RotationTarget(bridgeRotation, null, List.of(), 1, 1f, true, movementCorrection, null),
                 Priority.IMPORTANT_FOR_PLAYER_LIFE, this
             );
         }
@@ -103,6 +121,9 @@ public final class ModuleTelly extends ClientModule {
             planned, RotationManager.INSTANCE.getActualServerRotation(),
             player.blockInteractionRange(), ClickTrace.WORLD, FailedClick.NOTHING
         );
+        if (hit != null && hit.getLocation().distanceToSqr(planned.getInteractionPoint()) > 0.15 * 0.15) {
+            return;
+        }
         HotbarItemSlot slot = hit == null ? null : findBlock(player);
         if (slot == null) {
             return;

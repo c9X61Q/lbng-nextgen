@@ -23,8 +23,10 @@ import java.util.List;
 final class TellyBridgePlanner {
     private static final double EPSILON = 1.0E-5;
     private static final double FOOTING_DEPTH = 0.08;
+    private static final double CORNER_MARGIN = 0.72;
 
     private @Nullable Run run;
+    private @Nullable BlockPlacementTarget aimedTarget;
 
     public boolean updateInput(LocalPlayer player, DirectionalInput keys, boolean canBuild) {
         if (player.isPassenger() || player.getAbilities().flying || player.isInWater() || player.isFallFlying()) {
@@ -54,7 +56,13 @@ final class TellyBridgePlanner {
         return true;
     }
 
-    public @Nullable BlockPlacementTarget findTarget(LocalPlayer player) {
+    public @Nullable BlockPlacementTarget findTarget(LocalPlayer player, @Nullable Rotation previousLook) {
+        var target = findNextTarget(player, previousLook);
+        aimedTarget = target;
+        return target;
+    }
+
+    private @Nullable BlockPlacementTarget findNextTarget(LocalPlayer player, @Nullable Rotation previousLook) {
         Run active = run;
         if (active == null) {
             return null;
@@ -62,7 +70,7 @@ final class TellyBridgePlanner {
         Vec3 movement = predictedMotion(player);
         if (player.onGround()) {
             active.landingMotion = movement;
-            return null;
+            movement = new Vec3(movement.x, 0, movement.z);
         }
 
         double floor = active.floorY + 1.0;
@@ -75,44 +83,118 @@ final class TellyBridgePlanner {
         }
         Vec3 position = player.position().add(movement);
         AABB body = player.getBoundingBox().move(movement);
+        boolean supported = isSupport(player, BlockPos.containing(position.x, active.floorY, position.z));
+        BlockPlacementTarget target = supported ? null
+            : findTargetIn(player, active.floorY, position, movement, body, body, previousLook);
+        if (target != null || movement.horizontalDistanceSqr() < 0.02 * 0.02) {
+            return target;
+        }
+        // At a diagonal corner the next foothold may touch the old bridge only at a vertex.
+        // Place the closest connecting side block while it is still reachable.
+        if (!supported) {
+            target = findTargetIn(player, active.floorY, position, movement, body,
+                body.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), previousLook);
+            if (target != null) {
+                return target;
+            }
+        }
+        // Look ahead along the current motion while there is still time to turn.
+        // The eventual click is rechecked against the actual body and reported look.
+        for (int step = 2; step <= 4; step++) {
+            Vec3 futureMovement = new Vec3(movement.x * step, movement.y, movement.z * step);
+            Vec3 future = player.position().add(futureMovement);
+            if (isSupport(player, BlockPos.containing(future.x, active.floorY, future.z))) {
+                continue;
+            }
+            AABB futureBody = player.getBoundingBox().move(futureMovement);
+            target = findTargetIn(player, active.floorY, future, futureMovement, futureBody,
+                futureBody.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), previousLook);
+            if (target != null) {
+                return target;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable BlockPlacementTarget findTargetIn(
+        LocalPlayer player, int floorY, Vec3 position, Vec3 movement, AABB body, AABB search,
+        @Nullable Rotation previousLook
+    ) {
         BlockPlacementTarget best = null;
         double bestDistance = Double.POSITIVE_INFINITY;
         for (BlockPos next : BlockPos.betweenClosed(
-            Mth.floor(body.minX + EPSILON), active.floorY, Mth.floor(body.minZ + EPSILON),
-            Mth.floor(body.maxX - EPSILON), active.floorY, Mth.floor(body.maxZ - EPSILON)
+            Mth.floor(search.minX + EPSILON), floorY, Mth.floor(search.minZ + EPSILON),
+            Mth.floor(search.maxX - EPSILON), floorY, Mth.floor(search.maxZ - EPSILON)
         )) {
             double distance = next.distToCenterSqr(position);
             if (distance >= bestDistance) {
                 continue;
             }
+            double clearance = EPSILON;
+            double turn = Double.POSITIVE_INFINITY;
             for (Direction face : Direction.Plane.HORIZONTAL) {
                 BlockPos support = next.relative(face.getOpposite());
-                var candidate = placementTarget(player, support, next.immutable(), face, position, movement, body);
+                double candidateClearance = faceDistance(position, support, face);
+                if (candidateClearance <= EPSILON || previousLook == null && candidateClearance <= clearance) {
+                    continue;
+                }
+                var candidate = placementTarget(player, support, next.immutable(), face, position, movement, body,
+                    previousLook);
                 if (candidate != null) {
+                    double candidateTurn = previousLook == null ? 0 : angularDistance(previousLook, candidate.getRotation());
+                    if (previousLook != null && candidateTurn >= turn) {
+                        continue;
+                    }
                     best = candidate;
                     bestDistance = distance;
-                    break;
+                    clearance = candidateClearance;
+                    turn = candidateTurn;
                 }
             }
         }
         return best;
     }
 
-    private static @Nullable BlockPlacementTarget placementTarget(
-        LocalPlayer player, BlockPos support, BlockPos next, Direction face, Vec3 position, Vec3 movement, AABB body
+    private @Nullable BlockPlacementTarget placementTarget(
+        LocalPlayer player, BlockPos support, BlockPos next, Direction face, Vec3 position, Vec3 movement, AABB body,
+        @Nullable Rotation previousLook
     ) {
         if (!canPlace(player, support, next, face, position, body)) {
             return null;
         }
 
         Vec3 eye = player.getEyePosition().add(movement);
+        Vec3 preferred = projectLookOntoFace(eye, support, face, previousLook);
+        // Aim toward the leading edge of the face rather than pulling the travel line
+        // toward its centre on every diagonal step.
+        double tangentX = Math.abs(movement.x) > 0.02
+            ? support.getX() + (movement.x > 0 ? 0.95 : 0.05)
+            : preferred == null ? eye.x : preferred.x;
+        double tangentZ = Math.abs(movement.z) > 0.02
+            ? support.getZ() + (movement.z > 0 ? 0.95 : 0.05)
+            : preferred == null ? eye.z : preferred.z;
+        if (previousLook != null) {
+            Vec3 view = Entity.calculateViewVector(previousLook.pitch(), previousLook.yaw());
+            if (preferred == null) {
+                // When changing faces, use the endpoint nearest the existing ray.
+                // Turning toward the opposite endpoint can require an unnecessary half turn.
+                tangentX = support.getX() + (view.x > 0 ? 0.95 : 0.05);
+                tangentZ = support.getZ() + (view.z > 0 ? 0.95 : 0.05);
+            }
+        }
+        double hitY = preferred == null ? support.getY() + 0.5
+            : Mth.clamp(preferred.y, support.getY() + 0.2, support.getY() + 0.8);
         Vec3 hit = switch (face.getAxis()) {
-            case X -> new Vec3(support.getX() + (face == Direction.EAST ? 1 : 0), support.getY() + 0.5,
-                Mth.clamp(eye.z, support.getZ() + 0.2, support.getZ() + 0.8));
-            case Z -> new Vec3(Mth.clamp(eye.x, support.getX() + 0.2, support.getX() + 0.8),
-                support.getY() + 0.5, support.getZ() + (face == Direction.SOUTH ? 1 : 0));
+            case X -> new Vec3(support.getX() + (face == Direction.EAST ? 1 : 0), hitY,
+                Mth.clamp(tangentZ, support.getZ() + 0.05, support.getZ() + 0.95));
+            case Z -> new Vec3(Mth.clamp(tangentX, support.getX() + 0.05, support.getX() + 0.95),
+                hitY, support.getZ() + (face == Direction.SOUTH ? 1 : 0));
             case Y -> throw new IllegalArgumentException("Telly only uses side faces");
         };
+        if (aimedTarget != null && aimedTarget.getInteractedBlockPos().equals(support)
+            && aimedTarget.getDirection() == face && aimedTarget.getPlacedBlock().equals(next)) {
+            hit = aimedTarget.getBlockHitResult().getLocation();
+        }
         double range = player.blockInteractionRange();
         if (eye.distanceToSqr(hit) > range * range) {
             return null;
@@ -120,6 +202,24 @@ final class TellyBridgePlanner {
         return new BlockPlacementTarget(
             support, next, face, hit, support.getY(), Rotation.lookingAt(hit, eye)
         );
+    }
+
+    /** Keep the aim on the usable part of the same ray when the bridge turns a corner. */
+    private static @Nullable Vec3 projectLookOntoFace(
+        Vec3 eye, BlockPos support, Direction face, @Nullable Rotation previousLook
+    ) {
+        if (previousLook == null) {
+            return null;
+        }
+        Vec3 direction = Entity.calculateViewVector(previousLook.pitch(), previousLook.yaw());
+        double approach = -(direction.x * face.getStepX() + direction.z * face.getStepZ());
+        return approach > EPSILON ? eye.add(direction.scale(faceDistance(eye, support, face) / approach)) : null;
+    }
+
+    private static double angularDistance(Rotation from, Rotation to) {
+        double yaw = Mth.wrapDegrees(to.yaw() - from.yaw());
+        double pitch = to.pitch() - from.pitch();
+        return yaw * yaw + pitch * pitch;
     }
 
     public boolean isCurrentTarget(LocalPlayer player, BlockPlacementTarget target) {
@@ -130,12 +230,13 @@ final class TellyBridgePlanner {
                 player.position(), player.getBoundingBox());
     }
 
-    public boolean isAirborne(LocalPlayer player) {
-        return run != null && !player.onGround() && player.getY() >= run.floorY + 1.0 - EPSILON;
+    public boolean isActive() {
+        return run != null;
     }
 
     public void reset() {
         run = null;
+        aimedTarget = null;
     }
 
     private static Vec3 travelDirection(LocalPlayer player, DirectionalInput keys) {
