@@ -96,6 +96,8 @@ internal class WorldCard(val category: String) {
 
     /** Height of the card in blocks, derived from the distance it was placed at. */
     var worldHeight: Float = 1f
+    var scale: Float = ModuleClickGui.worldCardScale(category)
+    val scaledHeight: Float get() = worldHeight * scale
 
     /** Yaw of the card's face: it looks back along the arc at the player who placed it. */
     var yawDegrees: Float = 0f
@@ -174,6 +176,8 @@ internal class NativeWorldClickGuiSession(
     private var dragGrab: Pair<Float, Float>? = null
     private var dragDistance = 0.0
     private var dragStartedAt = 0L
+    private data class Resize(val card: WorldCard, val rayOffset: Vec3, val scale: Float)
+    private var resizing: Resize? = null
 
     val isActive: Boolean
         get() = screen.isWorldMode && mc.gui.screen() === screen
@@ -187,6 +191,7 @@ internal class NativeWorldClickGuiSession(
         // now instead of the one it had one frame ago.
         updateAim(event)
         tickDrag()
+        tickResize()
         GlassBackdrop.prepare()
         renderCards(event, deltaSeconds)
     }
@@ -253,7 +258,7 @@ internal class NativeWorldClickGuiSession(
         if (!layout.setVisible(category, visible)) return
         if (!visible) {
             cards.remove(category)
-            if (dragging?.category == category) endDrag()
+            if (dragging?.category == category || resizing?.card?.category == category) endDrag()
             if (hoveredCard?.category == category) {
                 hoveredCard = null
                 hovering = false
@@ -346,7 +351,7 @@ internal class NativeWorldClickGuiSession(
             // The back face uses the mirrored basis below, so hit testing and drawing agree.
             val backside = facing <= 0.0
 
-            val halfHeight = card.worldHeight / 2f * card.appear.coerceAtLeast(0.001f)
+            val halfHeight = card.scaledHeight / 2f * card.appear.coerceAtLeast(0.001f)
             val unit = halfHeight * 2f / card.designHeight
 
             val right = UP.cross(normal).normalize().let { if (backside) it.scale(-1.0) else it }
@@ -421,7 +426,7 @@ internal class NativeWorldClickGuiSession(
             // visually covers rather than its mirror image.
             val mirrored = normal.dot(eye.subtract(centre)) < 0.0
             val right = UP.cross(normal).normalize().let { if (mirrored) it.scale(-1.0) else it }
-            val halfHeight = card.worldHeight / 2.0 * card.appear
+            val halfHeight = card.scaledHeight / 2.0 * card.appear
             if (halfHeight <= 0.0) return@forEach
             val designWidthForCard = card.designWidth
             val designHeightForCard = card.designHeight
@@ -468,14 +473,47 @@ internal class NativeWorldClickGuiSession(
     }
 
     fun endDrag(): Boolean {
-        val completedGesture = dragging != null && System.currentTimeMillis() - dragStartedAt >= DRAG_START_MILLIS
+        val completedGesture = resizing != null ||
+            (dragging != null && System.currentTimeMillis() - dragStartedAt >= DRAG_START_MILLIS)
+        resizing?.card?.let { ModuleClickGui.setWorldCardScale(it.category, it.scale) }
+        resizing = null
         dragging = null
         dragGrab = null
         return completedGesture
     }
 
     val isDragging: Boolean
-        get() = dragging != null
+        get() = dragging != null || resizing != null
+
+    fun beginResize(category: String) {
+        val card = cards[category] ?: return
+        val offset = pointerOnPlane(card) ?: return
+        if (offset.lengthSqr() > 1.0E-6) resizing = Resize(card, offset, card.scale)
+    }
+
+    fun resetSize(category: String) {
+        cards[category]?.scale = 1f
+        ModuleClickGui.setWorldCardScale(category, 1f)
+    }
+
+    private fun tickResize() {
+        val resize = resizing ?: return
+        val offset = pointerOnPlane(resize.card) ?: return
+        val fraction = offset.dot(resize.rayOffset) / resize.rayOffset.lengthSqr()
+        resize.card.scale = (resize.scale * fraction.toFloat()).coerceIn(0.5f, 1.8f)
+    }
+
+    private fun pointerOnPlane(card: WorldCard): Vec3? {
+        val camera = mc.gameRenderer.mainCamera()
+        val forward = camera.forwardVector()
+        val direction = Vec3(forward.x().toDouble(), forward.y().toDouble(), forward.z().toDouble())
+        val centreFromEye = card.centre().subtract(camera.position())
+        val normal = normalOf(card.yawDegrees)
+        val denominator = normal.dot(direction)
+        if (abs(denominator) < 1.0E-6) return null
+        val distance = normal.dot(centreFromEye) / denominator
+        return if (distance > 0.0) direction.scale(distance).subtract(centreFromEye) else null
+    }
 
     /** Card under the crosshair, or `null`. */
     fun cardOf(category: String): WorldCard? = cards[category]
@@ -490,7 +528,7 @@ internal class NativeWorldClickGuiSession(
         val direction = Vec3(forward.x().toDouble(), forward.y().toDouble(), forward.z().toDouble())
         val pose = WorldCardDrag.solve(
             camera.position(), direction, dragDistance, grab.first, grab.second,
-            card.designWidth, card.designHeight, card.worldHeight, card.yawDegrees,
+            card.designWidth, card.designHeight, card.scaledHeight, card.yawDegrees,
         )
         card.anchor = pose.centre
         card.yOffset = 0f

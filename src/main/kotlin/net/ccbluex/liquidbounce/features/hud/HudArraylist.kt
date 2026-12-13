@@ -12,6 +12,7 @@ package net.ccbluex.liquidbounce.features.hud
 
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.integration.screen.nativeui.moduleDisplayName
 import net.ccbluex.liquidbounce.render.drawQuad
 import kotlin.math.exp
@@ -26,6 +27,7 @@ internal object HudArraylist {
     private var lastFrame = 0L
 
     fun render(paint: HudPaint, now: Long) {
+        val settings = ModuleHud.arrayListSettings
         val delta = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1000f).coerceIn(0f, 0.1f)
         lastFrame = now
         val running = ModuleManager.filter { it.enabled && it.running && !it.hidden }
@@ -39,30 +41,49 @@ internal object HudArraylist {
 
         val modules = ModuleManager.filter { module ->
             !module.hidden && (module.name in activeNames || (presence[module.name] ?: 0f) > 0.01f)
-        }.map { ArrayListItem(it.name, moduleDisplayName(it.name), it.tag?.takeUnless(String::isBlank)) }
+        }.map {
+            ArrayListItem(it.name, moduleDisplayName(it.name), it.tag?.takeIf { tag ->
+                settings.showTags && tag.isNotBlank()
+            })
+        }
         val inset = paint.px(12f)
+        val defaultTop = paint.px(16f)
+        val defaultRight = paint.screenWidth - inset
         val rows = originalArrayListRows(
             modules,
-            right = paint.screenWidth - inset,
-            top = paint.px(16f),
+            right = defaultRight,
+            top = defaultTop,
             lineHeight = paint.lineHeight,
             scale = paint.userScale,
             maximumWidth = minOf(paint.px(210f), paint.screenWidth - inset * 2f),
+            rowSpacing = settings.spacing.toFloat(),
         ) { item ->
             paint.width(item.label) + (item.tag?.let { paint.px(6f) + paint.width(it, TAG_SCALE) } ?: 0f)
-        }
-        panelBottom = rows.lastOrNull()?.bottom ?: paint.px(16f)
+        }.take(settings.maximumRows).takeWhile { it.bottom - defaultTop <= paint.screenHeight }
+        val width = rows.firstOrNull()?.width ?: paint.px(140f)
+        val height = rows.lastOrNull()?.let { it.bottom - defaultTop } ?: paint.px(25f)
+        val origin = ClientHudElement.ARRAY_LIST.place(paint, HudBounds(defaultRight - width, defaultTop, width, height))
+        val dx = origin.right - defaultRight
+        val dy = origin.top - defaultTop
+        panelBottom = if (rows.isEmpty()) origin.top else origin.bottom
         val autoGapple = ModuleAutoGapple.INSTANCE
         val appleProgress = autoGapple.eatingProgress()
-        rows.forEach { row ->
+        rows.forEach { original ->
+            val row = original.copy(
+                left = original.left + dx, right = original.right + dx,
+                top = original.top + dy, bottom = original.bottom + dy,
+            )
             val present = presence[row.item.moduleName] ?: 0f
             if (present <= 0.01f || row.top >= paint.screenHeight) return@forEach
             val slide = (1f - present) * paint.px(24f)
             val left = row.left + slide
             val right = row.right + slide
             paint.panel(left, row.top, right, row.bottom, paint.px(6f),
-                Colors.PANEL.fade(present), Colors.BORDER.fade(present))
-            paint.dot(left + paint.px(10f), (row.top + row.bottom) / 2f, paint.px(2f), Colors.AMBER.fade(present))
+                Colors.PANEL.fade(present * ModuleHud.panelOpacity), Colors.BORDER.fade(present * ModuleHud.panelOpacity))
+            if (settings.showMarkers) {
+                paint.dot(left + paint.px(10f), (row.top + row.bottom) / 2f, paint.px(2f),
+                    ModuleHud.accent.fade(present))
+            }
             if (row.item.moduleName == autoGapple.name && appleProgress >= 0f) {
                 drawAppleProgress(paint, left, row.width, row.bottom, appleProgress, present)
             }
@@ -93,7 +114,8 @@ internal object HudArraylist {
         val barTop = barBottom - paint.px(2f).coerceAtLeast(1f)
         paint.graphics.drawQuad(barLeft, barTop, barLeft + barWidth, barBottom, Colors.AMBER_CHIP.fade(opacity))
         if (progress > 0f) {
-            paint.graphics.drawQuad(barLeft, barTop, barLeft + barWidth * progress, barBottom, Colors.AMBER.fade(opacity))
+            paint.graphics.drawQuad(barLeft, barTop, barLeft + barWidth * progress, barBottom,
+                ModuleHud.accent.fade(opacity))
         }
     }
 

@@ -108,6 +108,8 @@ object ModuleClickGui :
      * a workspace, and a workspace that rearranges itself every time it is opened is not one.
      */
     private val cardOffsets = HashMap<String, Pair<Value<Float>, Value<Float>>>()
+    private val cardDimensions = HashMap<String, Pair<Value<Float>, Value<Float>>>()
+    private val worldCardScales = HashMap<String, Value<Float>>()
     private val panelExpandedStates = HashMap<String, Value<Boolean>>()
     private val moduleExpandedStates = HashMap<String, Value<Boolean>>()
     private lateinit var expandedPanels: ValueGroup
@@ -130,12 +132,32 @@ object ModuleClickGui :
         (listOf(SEARCH_CARD, CLIENT_SETTINGS_PANEL) + ModuleCategories.entries.map { it.tag }).forEach { tag ->
             cardOffsets[tag] = layout.float("${tag}X", 0f, -4000f..4000f) to
                 layout.float("${tag}Y", 0f, -4000f..4000f)
+            cardDimensions[tag] = layout.float("${tag}Width", 250f, 200f..520f) to
+                layout.float("${tag}Height", 0f, 0f..900f)
+            worldCardScales[tag] = layout.float("${tag}WorldScale", 1f, 0.5f..1.8f)
         }
     }
 
     /** Stored drag offset of the card [tag], in design units. */
     fun cardOffset(tag: String): Pair<Float, Float> =
         cardOffsets[tag]?.let { (x, y) -> x.get() to y.get() } ?: (0f to 0f)
+
+    internal fun cardSize(tag: String): Pair<Float, Float> =
+        cardDimensions.getValue(tag).let { (width, height) -> width.get() to height.get() }
+
+    internal fun setCardSize(tag: String, width: Float, height: Float) {
+        val (widthValue, heightValue) = cardDimensions.getValue(tag)
+        widthValue.set(width)
+        heightValue.set(height)
+        EventManager.callEvent(ClickGuiValueChangeEvent(this))
+    }
+
+    internal fun worldCardScale(tag: String): Float = worldCardScales[tag]?.get() ?: 1f
+
+    internal fun setWorldCardScale(tag: String, scale: Float) {
+        worldCardScales[tag]?.set(scale)
+        EventManager.callEvent(ClickGuiValueChangeEvent(this))
+    }
 
     /** Records where the player left the card [tag]. */
     fun setCardOffset(tag: String, x: Float, y: Float) {

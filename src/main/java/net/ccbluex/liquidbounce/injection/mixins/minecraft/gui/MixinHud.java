@@ -23,6 +23,7 @@ import com.llamalad7.mixinextras.injector.ModifyReceiver;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.ccbluex.liquidbounce.features.hud.VanillaHudLayout;
 import net.ccbluex.liquidbounce.event.EventManager;
 import net.ccbluex.liquidbounce.event.events.OverlayMessageEvent;
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent;
@@ -96,7 +97,8 @@ public abstract class MixinHud {
         // Draw after overlay event, at the vanilla hotbar's own position
         if (VanillaHudTweaks.INSTANCE.isEnabled(VanillaHudTweak.TWEAK_HOTBAR) &&
                 minecraft.gameMode.getPlayerMode() != GameType.SPECTATOR) {
-            extractHotbarForHud(context, tickCounter);
+            VanillaHudLayout.render(VanillaHudLayout.Element.HOTBAR, context,
+                () -> extractHotbarForHud(context, tickCounter));
         }
     }
 

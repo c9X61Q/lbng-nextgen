@@ -86,6 +86,7 @@
     "minecraft.gui.MixinGuiRenderState",
     "minecraft.gui.MixinGuiRenderStateLayer",
     "minecraft.gui.MixinHud",
+    "minecraft.gui.MixinHudLayout",
     "minecraft.gui.MixinHudAccessor",
     "minecraft.gui.MixinKeyBindsScreen",
     "minecraft.gui.MixinLoadingOverlay",
