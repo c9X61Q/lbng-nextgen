@@ -35,7 +35,9 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -73,11 +75,44 @@ public final class ModuleTelly extends ClientModule {
         if (planner.updateInput(player, event.getDirectionalInput(), findBlock(player) != null)) {
             event.setJump(true);
         }
-        if (target != null && !player.onGround()) {
-            // Coast through the placement window instead of accelerating into the
-            // temporary building look. The real input and resulting motion agree.
-            event.setDirectionalInput(DirectionalInput.NONE);
+        Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
+        if (!player.onGround() && target != null && rotation != null) {
+            DirectionalInput input = event.getDirectionalInput();
+            DirectionalInput placementInput = placementInput(player, input, rotation);
+            if (placementInput != input && canClickAfterCoasting(player, target, rotation)) {
+                event.setDirectionalInput(placementInput);
+            }
         }
+    }
+
+    private static DirectionalInput placementInput(LocalPlayer player, DirectionalInput keys, Rotation rotation) {
+        int forward = (keys.getForwards() ? 1 : 0) - (keys.getBackwards() ? 1 : 0);
+        int sideways = (keys.getLeft() ? 1 : 0) - (keys.getRight() ? 1 : 0);
+        float yaw = (player.getYRot() - rotation.yaw()) * Mth.DEG_TO_RAD;
+        float sin = Mth.sin(yaw);
+        float cos = Mth.cos(yaw);
+        if (Math.round(forward * cos + sideways * sin) >= 0) {
+            return keys;
+        }
+        int strafe = Math.round(sideways * cos - forward * sin);
+        if (strafe == 0) {
+            return DirectionalInput.NONE;
+        }
+        int strafeForward = Math.round(-strafe * sin);
+        int strafeSideways = Math.round(strafe * cos);
+        return Math.round(strafeForward * cos + strafeSideways * sin) < 0
+            ? DirectionalInput.NONE : new DirectionalInput(strafeForward, strafeSideways);
+    }
+
+    private boolean canClickAfterCoasting(LocalPlayer player, BlockPlacementTarget planned, Rotation rotation) {
+        Vec3 motion = player.getDeltaMovement();
+        if (player.getY() + motion.y < planned.getPlacedBlock().getY() + 1.0) {
+            return false;
+        }
+        Vec3 eye = player.getEyePosition().add(motion);
+        Vec3 end = eye.add(rotation.viewVector().scale(player.blockInteractionRange()));
+        var hit = player.level().clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return planned.doesCrosshairTargetMatchRequirements(hit);
     }
 
     private void preparePlacement() {
@@ -96,8 +131,13 @@ public final class ModuleTelly extends ClientModule {
                 from.yaw() + Mth.clamp(Mth.wrapDegrees(desired.yaw() - from.yaw()), -25f, 25f),
                 from.pitch() + Mth.clamp(desired.pitch() - from.pitch(), -25f, 25f), false
             );
-        } else if (!planner.isActive()) {
-            bridgeRotation = null;
+        } else if (!planner.isActive() && bridgeRotation != null) {
+            float remainingYaw = Mth.wrapDegrees(player.getYRot() - bridgeRotation.yaw());
+            float remainingPitch = player.getXRot() - bridgeRotation.pitch();
+            bridgeRotation = Math.abs(remainingYaw) <= 25f && Math.abs(remainingPitch) <= 25f ? null : new Rotation(
+                bridgeRotation.yaw() + Mth.clamp(remainingYaw, -25f, 25f),
+                bridgeRotation.pitch() + Mth.clamp(remainingPitch, -25f, 25f), false
+            );
         }
         if (bridgeRotation != null) {
             MovementCorrection movementCorrection = online ? MovementCorrection.SILENT : MovementCorrection.OFF;
@@ -121,9 +161,6 @@ public final class ModuleTelly extends ClientModule {
             planned, RotationManager.INSTANCE.getActualServerRotation(),
             player.blockInteractionRange(), ClickTrace.WORLD, FailedClick.NOTHING
         );
-        if (hit != null && hit.getLocation().distanceToSqr(planned.getInteractionPoint()) > 0.15 * 0.15) {
-            return;
-        }
         HotbarItemSlot slot = hit == null ? null : findBlock(player);
         if (slot == null) {
             return;

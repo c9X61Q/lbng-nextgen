@@ -24,9 +24,12 @@ final class TellyBridgePlanner {
     private static final double EPSILON = 1.0E-5;
     private static final double FOOTING_DEPTH = 0.08;
     private static final double CORNER_MARGIN = 0.72;
+    private static final double[] FACE_SAMPLES = {0.06, 0.25, 0.5, 0.75, 0.94};
+    private static final double REARWARD_AIM_COST = 16000;
 
     private @Nullable Run run;
     private @Nullable BlockPlacementTarget aimedTarget;
+    private Vec3 travel = Vec3.ZERO;
 
     public boolean updateInput(LocalPlayer player, DirectionalInput keys, boolean canBuild) {
         if (player.isPassenger() || player.getAbilities().flying || player.isInWater() || player.isFallFlying()) {
@@ -34,11 +37,12 @@ final class TellyBridgePlanner {
             return false;
         }
 
+        Vec3 direction = travelDirection(player, keys);
         if (!player.onGround()) {
+            travel = direction;
             return false;
         }
 
-        Vec3 direction = travelDirection(player, keys);
         AABB body = player.getBoundingBox();
         BlockPos support = findFooting(player, body);
         if (support == null && run != null) {
@@ -53,6 +57,7 @@ final class TellyBridgePlanner {
         }
 
         run = new Run(support.getY());
+        travel = direction;
         return true;
     }
 
@@ -83,9 +88,10 @@ final class TellyBridgePlanner {
         }
         Vec3 position = player.position().add(movement);
         AABB body = player.getBoundingBox().move(movement);
+        Vec3 landing = player.onGround() ? position : predictLanding(player, movement, floor);
         boolean supported = isSupport(player, BlockPos.containing(position.x, active.floorY, position.z));
         BlockPlacementTarget target = supported ? null
-            : findTargetIn(player, active.floorY, position, movement, body, body, previousLook);
+            : findTargetIn(player, active.floorY, position, movement, body, body, landing, previousLook);
         if (target != null || movement.horizontalDistanceSqr() < 0.02 * 0.02) {
             return target;
         }
@@ -93,22 +99,26 @@ final class TellyBridgePlanner {
         // Place the closest connecting side block while it is still reachable.
         if (!supported) {
             target = findTargetIn(player, active.floorY, position, movement, body,
-                body.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), previousLook);
+                body.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), landing, previousLook);
             if (target != null) {
                 return target;
             }
         }
         // Look ahead along the current motion while there is still time to turn.
         // The eventual click is rechecked against the actual body and reported look.
-        for (int step = 2; step <= 4; step++) {
-            Vec3 futureMovement = new Vec3(movement.x * step, movement.y, movement.z * step);
+        double futureY = movement.y;
+        double verticalSpeed = movement.y;
+        for (int step = 2; step <= 5; step++) {
+            verticalSpeed = (verticalSpeed - 0.08) * 0.98;
+            futureY = player.onGround() ? 0 : Math.max(floor - player.getY(), futureY + verticalSpeed);
+            Vec3 futureMovement = new Vec3(movement.x * step, futureY, movement.z * step);
             Vec3 future = player.position().add(futureMovement);
             if (isSupport(player, BlockPos.containing(future.x, active.floorY, future.z))) {
                 continue;
             }
             AABB futureBody = player.getBoundingBox().move(futureMovement);
             target = findTargetIn(player, active.floorY, future, futureMovement, futureBody,
-                futureBody.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), previousLook);
+                futureBody.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), landing, previousLook);
             if (target != null) {
                 return target;
             }
@@ -118,37 +128,34 @@ final class TellyBridgePlanner {
 
     private @Nullable BlockPlacementTarget findTargetIn(
         LocalPlayer player, int floorY, Vec3 position, Vec3 movement, AABB body, AABB search,
-        @Nullable Rotation previousLook
+        Vec3 landing, @Nullable Rotation previousLook
     ) {
         BlockPlacementTarget best = null;
-        double bestDistance = Double.POSITIVE_INFINITY;
+        double bestScore = Double.POSITIVE_INFINITY;
         for (BlockPos next : BlockPos.betweenClosed(
             Mth.floor(search.minX + EPSILON), floorY, Mth.floor(search.minZ + EPSILON),
             Mth.floor(search.maxX - EPSILON), floorY, Mth.floor(search.maxZ - EPSILON)
         )) {
-            double distance = next.distToCenterSqr(position);
-            if (distance >= bestDistance) {
+            double distance = next.distToCenterSqr(position) + 0.2 * next.distToCenterSqr(landing);
+            if (distance >= bestScore) {
                 continue;
             }
-            double clearance = EPSILON;
-            double turn = Double.POSITIVE_INFINITY;
             for (Direction face : Direction.Plane.HORIZONTAL) {
                 BlockPos support = next.relative(face.getOpposite());
                 double candidateClearance = faceDistance(position, support, face);
-                if (candidateClearance <= EPSILON || previousLook == null && candidateClearance <= clearance) {
+                if (candidateClearance <= EPSILON) {
                     continue;
                 }
                 var candidate = placementTarget(player, support, next.immutable(), face, position, movement, body,
                     previousLook);
                 if (candidate != null) {
-                    double candidateTurn = previousLook == null ? 0 : angularDistance(previousLook, candidate.getRotation());
-                    if (previousLook != null && candidateTurn >= turn) {
-                        continue;
+                    Vec3 eye = player.getEyePosition().add(movement);
+                    double cost = aimCost(eye, candidate.getInteractionPoint(), previousLook, player.blockInteractionRange());
+                    double score = distance + cost / 20000.0;
+                    if (score < bestScore) {
+                        best = candidate;
+                        bestScore = score;
                     }
-                    best = candidate;
-                    bestDistance = distance;
-                    clearance = candidateClearance;
-                    turn = candidateTurn;
                 }
             }
         }
@@ -191,17 +198,65 @@ final class TellyBridgePlanner {
                 hitY, support.getZ() + (face == Direction.SOUTH ? 1 : 0));
             case Y -> throw new IllegalArgumentException("Telly only uses side faces");
         };
-        if (aimedTarget != null && aimedTarget.getInteractedBlockPos().equals(support)
-            && aimedTarget.getDirection() == face && aimedTarget.getPlacedBlock().equals(next)) {
-            hit = aimedTarget.getBlockHitResult().getLocation();
-        }
         double range = player.blockInteractionRange();
+        if (previousLook != null && travel.horizontalDistanceSqr() > EPSILON) {
+            // Prefer a reachable portion of the face that lets the player keep moving
+            // across it. Picking a point behind the travel line forces a full turn.
+            Vec3 best = hit;
+            double cost = aimCost(eye, hit, previousLook, range);
+            for (double sample : FACE_SAMPLES) {
+                Vec3 point = face.getAxis() == Direction.Axis.X
+                    ? new Vec3(hit.x, hit.y, support.getZ() + sample)
+                    : new Vec3(support.getX() + sample, hit.y, hit.z);
+                double candidate = aimCost(eye, point, previousLook, range);
+                if (candidate < cost) {
+                    cost = candidate;
+                    best = point;
+                }
+            }
+            if (aimedTarget != null && aimedTarget.getInteractedBlockPos().equals(support)
+                && aimedTarget.getDirection() == face && aimedTarget.getPlacedBlock().equals(next)) {
+                Vec3 previousPoint = aimedTarget.getInteractionPoint();
+                if (aimCost(eye, previousPoint, previousLook, range) <= cost + 225) {
+                    best = previousPoint;
+                }
+            }
+            hit = best;
+        }
         if (eye.distanceToSqr(hit) > range * range) {
             return null;
         }
         return new BlockPlacementTarget(
             support, next, face, hit, support.getY(), Rotation.lookingAt(hit, eye)
         );
+    }
+
+    private double aimCost(Vec3 eye, Vec3 hit, @Nullable Rotation previousLook, double range) {
+        if (eye.distanceToSqr(hit) > range * range) {
+            return Double.POSITIVE_INFINITY;
+        }
+        Vec3 offset = hit.subtract(eye);
+        double alongTravel = (offset.x * travel.x + offset.z * travel.z) / Math.max(EPSILON, offset.horizontalDistance());
+        double rearward = Math.max(0, -alongTravel);
+        double turn = previousLook == null ? 0 : angularDistance(previousLook, Rotation.lookingAt(hit, eye));
+        // The reverse of the travel heading has rearward=1. Prefer an aim that
+        // preserves lateral or forward acceleration whenever the face allows it.
+        return turn + REARWARD_AIM_COST * rearward * rearward;
+    }
+
+    private Vec3 predictLanding(LocalPlayer player, Vec3 step, double floor) {
+        Vec3 position = player.position();
+        for (int i = 0; i < 12; i++) {
+            position = position.add(step);
+            if (position.y <= floor) {
+                break;
+            }
+            // Only the horizontal component guides the bridge route. The click is
+            // validated against the actual eye position and world on the next tick.
+            step = new Vec3(step.x * 0.91 + travel.x * 0.02, (step.y - 0.08) * 0.98,
+                step.z * 0.91 + travel.z * 0.02);
+        }
+        return new Vec3(position.x, floor, position.z);
     }
 
     /** Keep the aim on the usable part of the same ray when the bridge turns a corner. */
@@ -237,6 +292,7 @@ final class TellyBridgePlanner {
     public void reset() {
         run = null;
         aimedTarget = null;
+        travel = Vec3.ZERO;
     }
 
     private static Vec3 travelDirection(LocalPlayer player, DirectionalInput keys) {
