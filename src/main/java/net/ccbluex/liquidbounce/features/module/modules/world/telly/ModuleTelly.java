@@ -1,0 +1,150 @@
+/*
+ * This file is part of LiquidBounce (https://github.com/CCBlueX/LiquidBounce)
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+package net.ccbluex.liquidbounce.features.module.modules.world.telly;
+
+import net.ccbluex.liquidbounce.event.EventState;
+import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
+import net.ccbluex.liquidbounce.event.events.PlayerNetworkMovementTickEvent;
+import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
+import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
+import net.ccbluex.liquidbounce.features.module.ClientModule;
+import net.ccbluex.liquidbounce.features.module.ModuleCategories;
+import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ModuleScaffold;
+import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ScaffoldBlockItemSelection;
+import net.ccbluex.liquidbounce.utils.aiming.RotationManager;
+import net.ccbluex.liquidbounce.utils.aiming.RotationTarget;
+import net.ccbluex.liquidbounce.utils.aiming.data.Rotation;
+import net.ccbluex.liquidbounce.utils.aiming.features.MovementCorrection;
+import net.ccbluex.liquidbounce.utils.block.SwingMode;
+import net.ccbluex.liquidbounce.utils.block.targetfinding.BlockPlacementTarget;
+import net.ccbluex.liquidbounce.utils.block.targetfinding.ClickTrace;
+import net.ccbluex.liquidbounce.utils.block.targetfinding.FailedClick;
+import net.ccbluex.liquidbounce.utils.block.targetfinding.PlacementVerificationKt;
+import net.ccbluex.liquidbounce.utils.client.SilentHotbar;
+import net.ccbluex.liquidbounce.utils.entity.InteractionUtilsKt;
+import net.ccbluex.liquidbounce.utils.inventory.HotbarItemSlot;
+import net.ccbluex.liquidbounce.utils.inventory.Slots;
+import net.ccbluex.liquidbounce.utils.inventory.SlotsKt;
+import net.ccbluex.liquidbounce.utils.kotlin.Priority;
+import net.ccbluex.liquidbounce.utils.movement.DirectionalInput;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+/** Automatically jumps at the end of a flat runway and bridges along the player's movement. */
+public final class ModuleTelly extends ClientModule {
+    public static final ModuleTelly INSTANCE = new ModuleTelly();
+
+    private final TellyBridgePlanner planner = new TellyBridgePlanner();
+    private @Nullable BlockPlacementTarget target;
+    private @Nullable Rotation bridgeRotation;
+
+    private ModuleTelly() {
+        super("Telly", ModuleCategories.WORLD);
+        on(MovementInputEvent.class, this::handleMovement);
+        on(RotationUpdateEvent.class, event -> preparePlacement());
+        on(PlayerNetworkMovementTickEvent.class, event -> {
+            if (event.getState() == EventState.POST) {
+                place();
+            }
+        });
+        on(WorldChangeEvent.class, event -> reset());
+    }
+
+    private void handleMovement(MovementInputEvent event) {
+        LocalPlayer player = getMc().player;
+        if (!canBridge(player) || event.getSneak()) {
+            reset();
+            return;
+        }
+        if (planner.updateInput(player, event.getDirectionalInput(), findBlock(player) != null)) {
+            event.setJump(true);
+        }
+    }
+
+    private void preparePlacement() {
+        LocalPlayer player = getMc().player;
+        if (!canBridge(player)) {
+            reset();
+            return;
+        }
+        target = planner.findTarget(player);
+        if (target != null) {
+            bridgeRotation = target.getRotation();
+        } else if (!planner.isAirborne(player)) {
+            bridgeRotation = null;
+        }
+        if (bridgeRotation != null) {
+            RotationManager.INSTANCE.setRotationTarget(
+                new RotationTarget(bridgeRotation, null, List.of(), 1, 1f, true, MovementCorrection.OFF, null),
+                Priority.IMPORTANT_FOR_PLAYER_LIFE, this
+            );
+        }
+    }
+
+    private void place() {
+        BlockPlacementTarget planned = target;
+        target = null;
+        LocalPlayer player = getMc().player;
+        if (planned == null || !canBridge(player)
+            || !planner.isCurrentTarget(player, planned)) {
+            return;
+        }
+
+        BlockHitResult hit = PlacementVerificationKt.verifyClick(
+            planned, RotationManager.INSTANCE.getActualServerRotation(),
+            player.blockInteractionRange(), ClickTrace.WORLD, FailedClick.NOTHING
+        );
+        HotbarItemSlot slot = hit == null ? null : findBlock(player);
+        if (slot == null) {
+            return;
+        }
+
+        SilentHotbar hotbar = SilentHotbar.INSTANCE;
+        Integer index = slot.getHotbarIndex();
+        if (index != null && index != hotbar.getClientsideSlot() && !hotbar.selectSlotSilently(this, slot, 1)) {
+            return;
+        }
+        try {
+            InteractionUtilsKt.interactBlock(hit, slot.getUseHand(), SwingMode.DO_NOT_HIDE);
+        } finally {
+            hotbar.resetSlot(this);
+        }
+    }
+
+    private boolean canBridge(@Nullable LocalPlayer player) {
+        return player != null && getMc().gameMode != null && getMc().gui.screen() == null
+            && !getMc().options.keyShift.isDown() && !player.isDeadOrDying() && !player.isSpectator()
+            && !player.isUsingItem() && !ModuleScaffold.INSTANCE.getRunning();
+    }
+
+    private static @Nullable HotbarItemSlot findBlock(LocalPlayer player) {
+        var slots = SilentHotbar.INSTANCE.isSlotModified() ? List.of(HotbarItemSlot.OFFHAND) : Slots.OffhandWithHotbar;
+        return SlotsKt.findClosestSlot(slots, stack -> isFlatBridgeBlock(player, stack));
+    }
+
+    private static boolean isFlatBridgeBlock(LocalPlayer player, ItemStack stack) {
+        return stack.getItem() instanceof BlockItem item
+            && ScaffoldBlockItemSelection.INSTANCE.isValidBlock(stack)
+            && item.getBlock().defaultBlockState().isCollisionShapeFullBlock(player.level(), BlockPos.ZERO);
+    }
+
+    private void reset() {
+        target = null;
+        bridgeRotation = null;
+        planner.reset();
+    }
+
+    @Override
+    public void onDisabled() {
+        reset();
+    }
+}

@@ -876,5 +876,6 @@
   "liquidbounce.module.autoGapple.health.description": "Start eating below this amount of health, measured in HP.",
   "liquidbounce.module.autoGapple.fullSilent.description": "Hide local eating animations, sounds and particles. The ArrayList still shows progress.",
   "liquidbounce.module.autoTotem.description": "Automatically equips totems of undying in your offhand.",
-  "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls."
+  "liquidbounce.module.voidPearl.description": "Throws an ender pearl to rescue you from dangerous falls.",
+  "liquidbounce.module.telly.description": "Jumps at the edge and builds a flat bridge along your movement."
 }

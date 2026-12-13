@@ -49,6 +49,7 @@ internal fun originalArrayListRows(
     lineHeight: Float,
     scale: Float = 1f,
     maximumWidth: Float = Float.MAX_VALUE,
+    rowSpacing: Float = 3f,
     measure: (ArrayListItem) -> Float,
 ): List<OriginalArrayRow> {
     val sorted = modules.map { item ->
@@ -57,7 +58,7 @@ internal fun originalArrayListRows(
     var y = top
     return sorted.map { (item, width) ->
         val row = OriginalArrayRow(item, right - width, y, right, y + lineHeight + originalHudPx(7f, scale))
-        y = row.bottom + originalHudPx(3f, scale)
+        y = row.bottom + originalHudPx(rowSpacing, scale)
         row
     }
 }

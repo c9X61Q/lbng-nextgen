@@ -24,12 +24,15 @@ import net.ccbluex.liquidbounce.event.events.NotificationEvent
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.hud.HudArraylist
+import net.ccbluex.liquidbounce.features.hud.ClientHudElement
 import net.ccbluex.liquidbounce.features.hud.HudKeybinds
 import net.ccbluex.liquidbounce.features.hud.HudNotifications
 import net.ccbluex.liquidbounce.features.hud.HudPaint
+import net.ccbluex.liquidbounce.features.hud.VanillaHudLayout
 import net.ccbluex.liquidbounce.features.misc.SelfDestruct.isDestructed
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -50,14 +53,37 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
     override val baseKey: String
         get() = "${ConfigSystem.KEY_PREFIX}.module.hud"
 
-    internal val arraylist by boolean("Arraylist", true)
-    internal val keybinds by boolean("Keybinds", true)
-    internal val notifications by boolean("Notifications", true)
+    private val arraylistValue = boolean("Arraylist", true)
+    private val keybindsValue = boolean("Keybinds", true)
+    private val notificationsValue = boolean("Notifications", true)
+    internal val arraylist by arraylistValue
+    internal val keybinds by keybindsValue
+    internal val notifications by notificationsValue
 
-    /** Multiplies every size; the layout is computed in GUI units, so this is the only scale knob needed. */
     internal val scale by float("Scale", 0.7f, 0.6f..1.6f, "x")
+    internal val panelOpacity by float("PanelOpacity", 1f, 0f..1f)
+    internal val accent by color("AccentColor", Color4b(0xFFEFC282.toInt()))
+    internal val arrayListSettings = tree(ArrayListSettings())
+    internal val keybindSettings = tree(KeybindSettings())
 
     internal val notificationSettings: NotificationSettings = tree(NotificationSettings())
+
+    init {
+        val elements = tree(ValueGroup("ClientLayout"))
+        ClientHudElement.entries.forEach { elements.tree(it.layout) }
+        val vanilla = tree(ValueGroup("VanillaLayout"))
+        VanillaHudLayout.Element.entries.forEach { vanilla.tree(it.layout) }
+    }
+
+    private fun visibility(element: ClientHudElement) = when (element) {
+        ClientHudElement.ARRAY_LIST -> arraylistValue
+        ClientHudElement.KEYBINDS -> keybindsValue
+        ClientHudElement.NOTIFICATIONS -> notificationsValue
+    }
+
+    internal fun isDisplayed(element: ClientHudElement) = visibility(element).get()
+
+    internal fun setDisplayed(element: ClientHudElement, displayed: Boolean) = visibility(element).set(displayed)
 
     /** Whether the native HUD has a visible component in the current game view. */
     val isVisible: Boolean
@@ -67,6 +93,20 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
     class NotificationSettings : ValueGroup("Notifications") {
         val duration by int("Duration", 4200, 1500..12000, "ms")
         val maximum by int("Maximum", 3, 1..6)
+        val spacing by int("Spacing", 7, 0..24, "px")
+        val slide by boolean("SlideAnimation", true)
+    }
+
+    class ArrayListSettings : ValueGroup("ArrayListStyle") {
+        val showTags by boolean("ShowTags", true)
+        val showMarkers by boolean("ShowMarkers", true)
+        val maximumRows by int("MaximumRows", 30, 1..60)
+        val spacing by int("RowSpacing", 3, 0..16, "px")
+    }
+
+    class KeybindSettings : ValueGroup("KeybindsStyle") {
+        val onlyActive by boolean("OnlyActive", false)
+        val maximumRows by int("MaximumRows", 20, 1..40)
     }
 
     private val renderHandler = handler<OverlayRenderEvent> { event ->
@@ -80,11 +120,13 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
 
     private fun render(graphics: GuiGraphicsExtractor) {
         if (!isVisible) return
-        val paint = HudPaint(graphics, scale)
         val now = System.currentTimeMillis()
-        if (arraylist) HudArraylist.render(paint, now)
-        if (keybinds) HudKeybinds.render(paint, now)
-        if (notifications) HudNotifications.render(paint, now)
+        if (arraylist) HudArraylist.render(HudPaint(graphics, scale * ClientHudElement.ARRAY_LIST.layout.scale), now)
+        if (keybinds) HudKeybinds.render(HudPaint(graphics, scale * ClientHudElement.KEYBINDS.layout.scale), now)
+        if (notifications) {
+            val paint = HudPaint(graphics, scale * ClientHudElement.NOTIFICATIONS.layout.scale)
+            HudNotifications.render(paint, now)
+        }
     }
 
 }

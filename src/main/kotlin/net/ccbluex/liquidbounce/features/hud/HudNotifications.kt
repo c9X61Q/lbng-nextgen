@@ -47,19 +47,22 @@ internal object HudNotifications {
     }
 
     fun render(paint: HudPaint, now: Long) {
-        if (entries.isEmpty()) return
         val settings = ModuleHud.notificationSettings
         val lifetime = settings.duration.toLong()
         entries.removeIf { now - it.born > lifetime + SLIDE_MILLIS }
         val bottom = paint.screenHeight - paint.px(42f)
         val visible = entries.take(settings.maximum)
         val cardHeight = paint.px(HudMetrics.NOTIFICATION_HEIGHT)
-        val gap = paint.px(7f)
+        val gap = paint.px(settings.spacing.toFloat())
         val padding = paint.px(HudMetrics.NOTIFICATION_PADDING)
         val iconSize = paint.px(HudMetrics.NOTIFICATION_ICON)
         val inset = paint.px(12f)
         val width = minOf(paint.px(HudMetrics.NOTIFICATION_WIDTH), paint.screenWidth - 2f * inset)
-        val firstTop = bottom - visible.size * cardHeight - (visible.size - 1) * gap
+        val count = visible.size.coerceAtLeast(1)
+        val height = count * cardHeight + (count - 1) * gap
+        val origin = ClientHudElement.NOTIFICATIONS.place(
+            paint, HudBounds(paint.screenWidth - inset - width, bottom - height, width, height),
+        )
         visible.forEachIndexed { index, entry ->
             val age = now - entry.born
             val progress = when {
@@ -69,12 +72,12 @@ internal object HudNotifications {
             }.coerceIn(0f, 1f)
             val present = progress * progress * (3f - 2f * progress)
             if (present <= 0.01f) return@forEachIndexed
-            val top = firstTop + index * (cardHeight + gap)
+            val top = origin.top + index * (cardHeight + gap)
             if (top < 0f) return@forEachIndexed
-            val right = paint.screenWidth - inset + (1f - present) * paint.px(24f)
+            val right = origin.right + if (settings.slide) (1f - present) * paint.px(24f) else 0f
             val left = right - width
             paint.panel(left, top, right, top + cardHeight, paint.px(8f),
-                Colors.PANEL.fade(present), Colors.BORDER.fade(present))
+                Colors.PANEL.fade(present * ModuleHud.panelOpacity), Colors.BORDER.fade(present * ModuleHud.panelOpacity))
             val colors = severityColors(entry.severity)
             val iconX = left + padding
             val iconY = top + (cardHeight - iconSize) / 2f
@@ -115,7 +118,7 @@ internal object HudNotifications {
             SeverityColors(Colors.GREEN, Colors.GREEN_CHIP)
         NotificationEvent.Severity.ERROR, NotificationEvent.Severity.DISABLED ->
             SeverityColors(Colors.CORAL, Colors.CORAL_CHIP)
-        NotificationEvent.Severity.INFO -> SeverityColors(Colors.AMBER, Colors.AMBER_CHIP)
+        NotificationEvent.Severity.INFO -> SeverityColors(ModuleHud.accent, Colors.AMBER_CHIP)
     }
 
     private const val SLIDE_MILLIS = 160L

@@ -67,6 +67,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     )
     private data class SliderDrag(val value: Value<*>, val handle: RangeHandle, val left: Float, val width: Float)
     private data class PanelDrag(val panel: OriginalPanelState, val grabX: Float, val grabY: Float)
+    private data class PanelResize(val panel: OriginalPanelState, val grabX: Float, val grabY: Float)
     private data class MainRow(
         val id: String,
         val label: String,
@@ -86,7 +87,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
     private val modules = ModuleManager.toList()
     private val modulesByCategory = modules.groupBy { it.category.tag }
-    private val actions = listOf("english", "chinese", "positions", "pet", "music", "world")
+    private val actions = listOf("hud", "english", "chinese", "positions", "pet", "music", "world")
 
     private var filteredModules = emptyList<ClientModule>()
     private var selectedResult = 0
@@ -101,6 +102,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private var bindingValue: BindValue? = null
     private var activeSlider: SliderDrag? = null
     private var panelDrag: PanelDrag? = null
+    private var panelResize: PanelResize? = null
     private var popup: ChoicePopup? = null
     private var popupAnchor = Rect(0f, 0f, 0f, 0f)
     private var popupScroll = 0f
@@ -154,6 +156,13 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             top += offsetY
             expanded = ModuleClickGui.isPanelExpanded(CLIENT_SETTINGS_PANEL)
         }
+        if (!isWorldMode) {
+            (panels.values + mainPanel).forEach { panel ->
+                val (width, height) = ModuleClickGui.cardSize(panel.tag)
+                panel.width = width
+                panel.customHeight = height
+            }
+        }
         filterSearch()
     }
 
@@ -171,6 +180,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         stopTextInput()
         activeSlider = null
         panelDrag = null
+        finishResize()
         worldSession.close()
         super.removed()
     }
@@ -215,6 +225,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         uiScale = min(ModuleClickGui.nativeUiScale, min(width / 960f, height / 600f)).coerceAtLeast(0.25f)
         designWidth = width / uiScale
         designHeight = height / uiScale
+        (panels.values + mainPanel).forEach { it.heightLimit = if (isWorldMode) Float.MAX_VALUE else designHeight }
         mainPanel.moveTo(mainPanel.left, mainPanel.top, designWidth, designHeight, contentHeight(mainPanel),
             snapping = false, gridSize = 10)
         mainScroll = mainScroll.coerceIn(0f, mainRows().scrollMax)
@@ -229,8 +240,24 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     private fun drawPanel(graphics: GuiGraphicsExtractor, panel: OriginalPanelState) {
         graphics.pose().withPush {
             translate(panel.left, panel.top)
-            drawPanelCanvas(GuiCardCanvas(graphics, renderer), panel, panel.left, panel.top)
+            val canvas = GuiCardCanvas(graphics, renderer)
+            drawPanelCanvas(canvas, panel, panel.left, panel.top)
+            if (panel.expanded) drawResizeGrip(canvas, panel.width, panel.height(contentHeight(panel)))
         }
+    }
+
+    private fun drawResizeGrip(canvas: CardCanvas, width: Float, height: Float) {
+        val color = if (paintingWorld) WorldStyle.text.fade(worldOpacity) else FlatColors.secondary
+        canvas.roundedRect(width - 13f, height - 6f, width - 4f, height - 4f, 1f, color)
+        canvas.roundedRect(width - 6f, height - 13f, width - 4f, height - 4f, 1f, color)
+    }
+
+    private fun onResizeGrip(x: Float, y: Float, width: Float, height: Float): Boolean =
+        x in (width - 15f)..width && y in (height - 15f)..height
+
+    private fun finishResize() {
+        panelResize?.panel?.let { ModuleClickGui.setCardSize(it.tag, it.width, it.customHeight) }
+        panelResize = null
     }
 
     private fun drawPanelCanvas(
@@ -271,7 +298,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             }
             return
         }
-        val bottom = 40f + OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT
+        val bottom = panel.height(contentHeight(panel))
         var y = 40f - panel.scroll
         panelModules.forEach { module ->
             val rowTop = y
@@ -311,7 +338,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val hovered = hoveredPanel == panel &&
             pointerX >= originX && pointerX <= originX + panel.width &&
             pointerY >= originY + maxOf(40f, rowTop) &&
-            pointerY < originY + min(40f + OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT, rowTop + MODULE_ROW)
+            pointerY < originY + min(panel.height(contentHeight(panel)), rowTop + MODULE_ROW)
         val expanded = module in expandedModules
         val selected = module == highlightedModule || expanded
         val fill = when {
@@ -372,18 +399,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     ) {
         var y = 40f - panel.scroll
         actions.forEach { id ->
-            val label = when (id) {
-                "english" -> "English"
-                "chinese" -> "中文"
-                "positions" -> ui(Strings.POSITIONS)
-                "pet" -> ui(Strings.DESK_PET)
-                "music" -> ui(Strings.MUSIC)
-                else -> if (UILanguage.current == UILanguageChoice.CHINESE) {
-                    "世界模式：${if (isWorldMode) "开" else "关"}"
-                } else {
-                    "WorldSpace: ${if (isWorldMode) "On" else "Off"}"
-                }
-            }
+            val label = actionLabel(id)
             if (paintingWorld) {
                 val hovered = pointerY in (y + 3f)..(y + 30f)
                 canvas.roundedRect(11f, y + 3f, panel.width - 11f, y + 30f, 12f,
@@ -685,6 +701,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun actionLabel(id: String): String = when (id) {
+        "hud" -> hudEditorLabel()
         "english" -> "English"
         "chinese" -> "中文"
         "positions" -> ui(Strings.POSITIONS)
@@ -785,6 +802,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                 category.startsWith(SETTINGS_TAG_PREFIX) -> drawWorldSettings(canvas, category)
                 else -> panels[category]?.let { drawPanelCanvas(canvas, it, 0f, 0f) }
             }
+            val panel = if (category == SEARCH_CARD) mainPanel else panels[category] ?: worldAuxPanels[category]
+            if (panel?.expanded == true) drawResizeGrip(canvas, panel.width, panel.height(worldContentHeight(category)))
         } finally {
             paintingWorld = false
         }
@@ -852,6 +871,14 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val card = worldSession.hoveredCard ?: return false
         val point = worldSession.pointer ?: return false
         val tag = card.category
+        val resizePanel = if (tag == SEARCH_CARD) mainPanel else panels[tag] ?: worldAuxPanels[tag]
+        if (resizePanel?.expanded == true && onResizeGrip(point.first, point.second, card.designWidth, card.designHeight)) {
+            when (button) {
+                InputConstants.MOUSE_BUTTON_LEFT -> worldSession.beginResize(tag)
+                InputConstants.MOUSE_BUTTON_RIGHT -> worldSession.resetSize(tag)
+            }
+            return true
+        }
         if (button != InputConstants.MOUSE_BUTTON_LEFT && button != InputConstants.MOUSE_BUTTON_RIGHT &&
             button != InputConstants.MOUSE_BUTTON_MIDDLE) {
             return true
@@ -990,7 +1017,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
 
     private fun maxPanelScroll(panel: OriginalPanelState) =
-        (contentHeight(panel) - OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT).coerceAtLeast(0f)
+        (contentHeight(panel) - panel.viewportHeight(contentHeight(panel))).coerceAtLeast(0f)
 
     private fun maxSearchScroll(): Float {
         val viewport = (mainPanel.height(contentHeight(mainPanel)) - 96f).coerceAtLeast(0f)
@@ -1047,10 +1074,21 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         syncTextInput()
         val panel = panelAt(x, y) ?: return true
         panel.zIndex = ++zCounter
+        val cardHeight = panel.height(contentHeight(panel))
+        if (panel.expanded && onResizeGrip(x - panel.left, y - panel.top, panel.width, cardHeight)) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+                panelResize = PanelResize(panel, panel.left + panel.width - x, panel.top + cardHeight - y)
+            } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+                panel.width = OriginalClickGuiMetrics.PANEL_WIDTH
+                panel.customHeight = 0f
+                ModuleClickGui.setCardSize(panel.tag, panel.width, panel.customHeight)
+            }
+            return true
+        }
         if (y <= panel.top + 40f) {
             if (panel.tag != SEARCH_CARD &&
                 (button == InputConstants.MOUSE_BUTTON_RIGHT ||
-                    (button == InputConstants.MOUSE_BUTTON_LEFT && x >= panel.left + 210f))
+                    (button == InputConstants.MOUSE_BUTTON_LEFT && x >= panel.left + panel.width - 40f))
             ) {
                 togglePanel(panel)
             } else if (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_MIDDLE) {
@@ -1099,7 +1137,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             var cursor = 0f
             modulesByCategory[panel.tag].orEmpty().forEach { module ->
                 if (contentY >= cursor && contentY < cursor + 34f) {
-                    if (button == InputConstants.MOUSE_BUTTON_RIGHT || x >= panel.left + 210f ||
+                    if (button == InputConstants.MOUSE_BUTTON_RIGHT || x >= panel.left + panel.width - 40f ||
                         module.disableActivation) {
                         expandModule(module)
                     } else {
@@ -1163,6 +1201,10 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             return
         }
         when (id) {
+            "hud" -> {
+                val world = isWorldMode
+                mc.execute { mc.gui.setScreen(NativeHudEditorScreen(world)) }
+            }
             "english" -> UILanguage.set(UILanguageChoice.ENGLISH)
             "chinese" -> UILanguage.set(UILanguageChoice.CHINESE)
             "positions" -> mc.execute { mc.gui.setScreen(NativePositionEditorScreen()) }
@@ -1244,6 +1286,14 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             }
             return true
         }
+        panelResize?.let { resize ->
+            val panel = resize.panel
+            panel.width = (click.x.toFloat() / uiScale + resize.grabX - panel.left)
+                .coerceIn(200f, (designWidth - panel.left).coerceIn(200f, 520f))
+            panel.customHeight = (click.y.toFloat() / uiScale + resize.grabY - panel.top)
+                .coerceIn(120f, (designHeight - panel.top).coerceIn(120f, 900f))
+            return true
+        }
         activeSlider?.let { slider ->
             val x = (click.x / uiScale).toFloat()
             setNumericFromFraction(slider.value, (x - slider.left) / slider.width, slider.handle)
@@ -1266,6 +1316,10 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
                 searchFocused = false
                 syncTextInput()
             }
+            return true
+        }
+        if (panelResize != null) {
+            finishResize()
             return true
         }
         panelDrag?.let { drag ->

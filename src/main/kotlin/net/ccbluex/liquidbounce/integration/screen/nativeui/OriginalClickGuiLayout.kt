@@ -42,10 +42,17 @@ internal class OriginalPanelState(
     var scroll = 0f
     var zIndex = 0
 
-    val width: Float get() = OriginalClickGuiMetrics.PANEL_WIDTH
+    var width = OriginalClickGuiMetrics.PANEL_WIDTH
+    var customHeight = 0f
+    var heightLimit = Float.MAX_VALUE
+
+    fun viewportHeight(contentHeight: Float): Float =
+        min(heightLimit - OriginalClickGuiMetrics.HEADER_HEIGHT,
+            if (customHeight > 0f) customHeight - OriginalClickGuiMetrics.HEADER_HEIGHT
+            else min(contentHeight, OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT)).coerceAtLeast(0f)
 
     fun height(contentHeight: Float): Float = OriginalClickGuiMetrics.HEADER_HEIGHT +
-        if (expanded) min(contentHeight, OriginalClickGuiMetrics.MAX_MODULE_VIEWPORT) else 0f
+        if (expanded) viewportHeight(contentHeight) else 0f
 
     fun moveTo(
         newLeft: Float,

@@ -16,6 +16,7 @@ import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguage
 import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguageChoice
 import net.ccbluex.liquidbounce.integration.screen.nativeui.moduleDisplayName
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.hud.AmberHudPalette as Colors
 
 internal object HudKeybinds {
@@ -28,7 +29,11 @@ internal object HudKeybinds {
         private set
 
     fun render(paint: HudPaint, @Suppress("UNUSED_PARAMETER") now: Long) {
-        val rows = ModuleManager.filter { !it.hidden && it.bind.boundKey != InputConstants.UNKNOWN }
+        val settings = ModuleHud.keybindSettings
+        val capacity = ((paint.screenHeight - paint.px(42f)) / paint.px(22f)).toInt().coerceAtLeast(1)
+        val rows = ModuleManager.asSequence().filter {
+            !it.hidden && it.bind.boundKey != InputConstants.UNKNOWN && (!settings.onlyActive || it.running)
+        }.take(minOf(capacity, settings.maximumRows))
             .map { module ->
                 val key = module.bind.boundKey.displayName.string
                 val label = when {
@@ -37,7 +42,7 @@ internal object HudKeybinds {
                     else -> key
                 }
                 Row(module, moduleDisplayName(module.name), module.bind.modifiers.map { it.platformRenderName } + label)
-            }
+            }.toList()
         collapsed = false
         val height = originalKeybindHeight(rows.size, paint.userScale)
         val widest = rows.maxOfOrNull { row ->
@@ -45,12 +50,16 @@ internal object HudKeybinds {
                 capsPadding(paint, row.keys.size) + paint.px(44f)
         } ?: 0f
         val width = maxOf(paint.px(164f), widest).coerceAtMost(paint.px(218f))
-        val left = paint.px(16f)
-        val top = (paint.screenHeight - height) / 2f
+        val origin = ClientHudElement.KEYBINDS.place(
+            paint, HudBounds(paint.px(16f), (paint.screenHeight - height) / 2f, width, height),
+        )
+        val left = origin.left
+        val top = origin.top
         val right = left + width
         lastHeight = height
         val headerHeight = paint.px(30f)
-        paint.panel(left, top, right, top + height, paint.px(9f), Colors.PANEL, Colors.BORDER)
+        paint.panel(left, top, right, top + height, paint.px(9f), Colors.PANEL.fade(ModuleHud.panelOpacity),
+            Colors.BORDER.fade(ModuleHud.panelOpacity))
         paint.panel(left + paint.px(9f), top + paint.px(6f), left + paint.px(28f), top + paint.px(24f),
             paint.px(4f), Colors.CHIP)
         paint.artwork("keybinds", left + paint.px(12f), top + paint.px(8f), paint.px(13f), paint.px(13f),
@@ -73,7 +82,7 @@ internal object HudKeybinds {
             val capsWidth = padding + textWidth * keyScale
             val availableName = width - capsWidth - paint.px(42f)
             paint.dot(left + paint.px(12f), y + paint.px(7f), paint.px(1.8f),
-                if (active) Colors.AMBER else Colors.STATE_OFF)
+                if (active) ModuleHud.accent else Colors.STATE_OFF)
             paint.text(paint.fit(row.name, availableName), left + paint.px(20f), y,
                 if (active) Colors.TEXT else Colors.MUTED_TEXT)
             drawKeycaps(paint, row.keys, right - paint.px(10f), y, keyScale, active)
@@ -96,7 +105,7 @@ internal object HudKeybinds {
                 if (active) Colors.AMBER_CHIP else Colors.CHIP,
                 if (active) Colors.AMBER_BORDER else Colors.BORDER)
             paint.textCentred(key, (left + edge) / 2f, y + paint.px(1f),
-                if (active) Colors.AMBER else Colors.MUTED_TEXT, scale)
+                if (active) ModuleHud.accent else Colors.MUTED_TEXT, scale)
             edge = left - paint.px(CAP_GAP)
         }
     }

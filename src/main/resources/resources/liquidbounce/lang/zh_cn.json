@@ -887,5 +887,6 @@
   "liquidbounce.module.autoGapple.health.description": "低于此生命值时开始进食，单位为 HP。",
   "liquidbounce.module.autoGapple.fullSilent.description": "隐藏本地的食用动画、声音和粒子，ArrayList 仍显示食用进度。",
   "liquidbounce.module.autoTotem.description": "自动将不死图腾装备到副手。",
-  "liquidbounce.module.voidPearl.description": "在危险坠落时投掷末影珍珠自救。"
+  "liquidbounce.module.voidPearl.description": "在危险坠落时投掷末影珍珠自救。",
+  "liquidbounce.module.telly.description": "到达桥边时自动起跳，沿你的移动方向搭建平桥。"
 }

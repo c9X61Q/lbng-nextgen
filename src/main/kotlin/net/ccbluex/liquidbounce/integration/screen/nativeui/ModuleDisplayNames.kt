@@ -159,6 +159,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "PacketMine" to "数据包挖掘",
     "ProjectilePuncher" to "投掷物击打",
     "Scaffold" to "自动搭路",
+    "Telly" to "Telly 搭桥",
     "StrongholdFinder" to "要塞寻找",
     "Surround" to "包围",
     "Timer" to "变速器",
