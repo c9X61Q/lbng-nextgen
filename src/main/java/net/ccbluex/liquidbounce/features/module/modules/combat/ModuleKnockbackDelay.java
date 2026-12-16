@@ -25,13 +25,12 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
-import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -39,29 +38,33 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Delays incoming combat knockback along with its transaction window so the player
- * keeps momentum and reach during the delay without triggering velocity desync checks.
+ * Delays incoming knockback and the packets that follow it until the chosen deadline.
+ * <p>
+ * The packet hold is intentionally tied to a player near the crosshair, matching Vape's
+ * KnockbackDelay window. During that window the client keeps operating while the server's
+ * entity updates, including the opponent's movement and knockback, stay frozen until they
+ * are released in their original order.
  */
 public final class ModuleKnockbackDelay extends ClientModule {
     public static final ModuleKnockbackDelay INSTANCE = new ModuleKnockbackDelay();
 
     private static final double MIN_KNOCKBACK_SQR = 1.0E-6;
-    private static final double COMBAT_RANGE = 6.0;
+    private static final double TARGET_RANGE = 5.0;
+    private static final double TARGET_RANGE_SQR = TARGET_RANGE * TARGET_RANGE;
+    private static final double TARGET_HALF_FOV = 45.0;
+    private static final int GROUNDED_DELAY_TICKS = 3;
 
-    private final RangedValue<Integer> chance = integer("Chance", 100, 0, 100, "%");
-    private final RangedValue<IntRange> airDelay = intRange("AirDelay", new IntRange(120, 180),
-        new IntRange(0, 5000), "ms");
+    private final RangedValue<Integer> chance = integer("Chance", 40, 0, 100, "%");
+    private final RangedValue<IntRange> airDelay = intRange("AirDelay", new IntRange(50, 100),
+        new IntRange(0, 500), "ms");
     private final RangedValue<IntRange> groundDelay = intRange("GroundDelay", new IntRange(200, 250),
-        new IntRange(0, 5000), "ms");
-    private final RangedValue<Integer> cooldown = integer("Cooldown", 0, 0, 2000, "ms");
-    private final Value<Boolean> considerExplosion = bool("ConsiderExplosion", true);
+        new IntRange(0, 500), "ms");
     private final Value<Boolean> waterCheck = bool("WaterCheck", false);
-    private final Value<Boolean> onlyInCombat = bool("OnlyInCombat", false);
 
     private volatile @Nullable CombatState combat;
     private volatile boolean holding;
     private long deadline;
-    private long lastRelease;
+    private int groundedTicks;
 
     private ModuleKnockbackDelay() {
         super("KnockbackDelay", ModuleCategories.COMBAT);
@@ -99,66 +102,97 @@ public final class ModuleKnockbackDelay extends ClientModule {
             flushIfReady(true);
             return;
         }
-        boolean waterBlocked = waterCheck.get() && (player.isInWater() || player.isInLava());
-        boolean combatOk = !onlyInCombat.get() || hasNearbyCombatTarget(player);
-        combat = new CombatState(player, !waterBlocked && combatOk, player.onGround());
-        if (!combat.canDelay() && holding) {
-            flushIfReady(true);
+
+        if (player.onGround()) {
+            groundedTicks = Math.min(groundedTicks + 1, GROUNDED_DELAY_TICKS);
+        } else {
+            groundedTicks = 0;
         }
+
+        combat = new CombatState(player, findTarget(player));
     }
 
-    private static boolean hasNearbyCombatTarget(LocalPlayer player) {
-        return !player.level().getEntitiesOfClass(
-            LivingEntity.class,
-            player.getBoundingBox().inflate(COMBAT_RANGE),
+    /**
+     * Vape checks a valid player within five blocks and 45 degrees of the horizontal
+     * view direction. Choosing the closest one to the crosshair also avoids switching
+     * between targets every tick when several players are in front of the client.
+     */
+    private static @Nullable Player findTarget(LocalPlayer player) {
+        Player best = null;
+        double bestAngle = Double.MAX_VALUE;
+
+        for (Player candidate : player.level().getEntitiesOfClass(
+            Player.class,
+            player.getBoundingBox().inflate(TARGET_RANGE),
             entity -> entity != player
                 && entity.isAlive()
+                && !entity.isSpectator()
                 && CombatExtensionsKt.shouldBeAttacked(entity)
-                && entity.distanceToSqr(player) <= COMBAT_RANGE * COMBAT_RANGE
-        ).isEmpty();
+                && entity.distanceToSqr(player) < TARGET_RANGE_SQR
+        )) {
+            double angle = horizontalAngle(player, candidate);
+            if (angle >= TARGET_HALF_FOV) {
+                continue;
+            }
+            if (angle < bestAngle) {
+                best = candidate;
+                bestAngle = angle;
+            }
+        }
+
+        return best;
+    }
+
+    private static double horizontalAngle(LocalPlayer player, Player target) {
+        double dx = target.getX() - player.getX();
+        double dz = target.getZ() - player.getZ();
+        double targetYaw = Math.toDegrees(Math.atan2(dz, dx)) - 90.0;
+        double difference = (player.getYRot() - targetYaw) % 360.0;
+        if (difference > 180.0) {
+            difference -= 360.0;
+        } else if (difference < -180.0) {
+            difference += 360.0;
+        }
+        return Math.abs(difference);
     }
 
     private synchronized void onPacket(PacketEvent event) {
         if (event.getOrigin() != TransferOrigin.INCOMING || !event.getOriginal() || event.isCancelled()) {
             return;
         }
+
         Packet<?> packet = event.getPacket();
         if (isAutoFlushPacket(packet)) {
             if (holding) {
                 holding = false;
-                lastRelease = System.nanoTime();
             }
             if (packet instanceof ClientboundRespawnPacket || packet instanceof ClientboundPlayerPositionPacket) {
                 combat = null;
             }
             return;
         }
+
         if (holding || !isCombatKnockback(packet)) {
             return;
         }
 
         LocalPlayer player = getMc().player;
         CombatState state = combat;
-        if (!isPlayerEligible(player) || getMc().getConnection() == null) {
-            return;
-        }
-        boolean canDelay = state != null && state.player() == player ? state.canDelay() : isDelayAllowedNow(player);
-        boolean grounded = state != null && state.player() == player ? state.grounded() : player.onGround();
-        if (!canDelay) {
+        if (!isPlayerEligible(player)
+            || getMc().getConnection() == null
+            || state == null
+            || state.player() != player
+            || state.target() == null
+            || !canDelayInCurrentEnvironment(player)) {
             return;
         }
 
-        long now = System.nanoTime();
-        long cooldownNanos = TimeUnit.MILLISECONDS.toNanos(cooldown.get());
-        if (cooldownNanos > 0 && lastRelease != 0 && now - lastRelease < cooldownNanos) {
-            return;
-        }
         int hitChance = chance.get();
         if (hitChance <= 0 || (hitChance < 100 && ThreadLocalRandom.current().nextInt(100) >= hitChance)) {
             return;
         }
 
-        IntRange range = grounded ? groundDelay.get() : airDelay.get();
+        IntRange range = groundedTicks >= GROUNDED_DELAY_TICKS ? groundDelay.get() : airDelay.get();
         int minDelay = Math.max(0, range.getFirst());
         int maxDelay = Math.max(minDelay, range.getLast());
         int delay = minDelay == maxDelay ? minDelay : ThreadLocalRandom.current().nextInt(minDelay, maxDelay + 1);
@@ -167,7 +201,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
         }
 
         holding = true;
-        deadline = now + TimeUnit.MILLISECONDS.toNanos(delay);
+        deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
         releaseQueuedBacktrackPackets();
     }
 
@@ -175,15 +209,12 @@ public final class ModuleKnockbackDelay extends ClientModule {
         if (event.getOrigin() != TransferOrigin.INCOMING) {
             return;
         }
+
         Packet<?> packet = event.getPacket();
         if (packet == null) {
             if (holding) {
-                if (shouldFlushNow()) {
-                    holding = false;
-                    lastRelease = System.nanoTime();
-                } else {
-                    event.setAction(BlinkManager.Action.PASS);
-                }
+                // The module's TickPacketProcess handler decides when its own queue is due.
+                event.setAction(BlinkManager.Action.PASS);
             }
             return;
         }
@@ -197,9 +228,9 @@ public final class ModuleKnockbackDelay extends ClientModule {
         }
         if (isAutoFlushPacket(packet)) {
             holding = false;
-            lastRelease = System.nanoTime();
             return;
         }
+
         event.setAction(BlinkManager.Action.QUEUE);
         event.setQueueOwner(this);
     }
@@ -221,61 +252,39 @@ public final class ModuleKnockbackDelay extends ClientModule {
             getMc().execute(() -> flushIfReady(immediately));
             return;
         }
-        boolean shouldFlush;
+
         synchronized (this) {
             if (!holding) {
                 return;
             }
-            shouldFlush = immediately || shouldFlushNow();
-            if (shouldFlush) {
-                holding = false;
-                lastRelease = System.nanoTime();
+            if (!immediately && System.nanoTime() - deadline < 0) {
+                return;
             }
-        }
-        if (shouldFlush) {
+
+            holding = false;
+            // Keep the state monitor until the queue has drained so an incoming packet
+            // cannot overtake packets that are still waiting for their deadline.
             BlinkManager.INSTANCE.flush(snapshot ->
-                snapshot.origin() == TransferOrigin.INCOMING
-                    && (snapshot.queueOwner() == this
-                    || snapshot.queueOwner() == ModuleBacktrack.INSTANCE)
+                snapshot.origin() == TransferOrigin.INCOMING && snapshot.queueOwner() == this
             );
         }
     }
 
-    private boolean shouldFlushNow() {
-        if (System.nanoTime() - deadline >= 0) {
-            return true;
-        }
-        LocalPlayer player = getMc().player;
-        if (!isPlayerEligible(player)) {
-            return true;
-        }
-        CombatState state = combat;
-        return state != null && state.player() == player && !state.canDelay();
-    }
-
-    private boolean isDelayAllowedNow(LocalPlayer player) {
-        boolean waterBlocked = waterCheck.get() && (player.isInWater() || player.isInLava());
-        boolean combatOk = !onlyInCombat.get() || hasNearbyCombatTarget(player);
-        return !waterBlocked && combatOk;
+    private boolean canDelayInCurrentEnvironment(LocalPlayer player) {
+        return !waterCheck.get() || (!player.isInWater() && !player.isInLava());
     }
 
     private boolean isCombatKnockback(Packet<?> packet) {
-        if (!PacketExtensionsKt.isLocalPlayerVelocity(packet, considerExplosion.get())) {
+        if (!(packet instanceof ClientboundSetEntityMotionPacket motion)
+            || !PacketExtensionsKt.isLocalPlayerVelocity(motion, false)) {
             return false;
         }
-        if (packet instanceof ClientboundSetEntityMotionPacket motion) {
-            if (LocalPlayerFallDamageTracker.INSTANCE.isCurrentFallDamage()
-                || PacketExtensionsKt.isMovementYFallDamage(motion)) {
-                return false;
-            }
-            Vec3 movement = motion.movement();
-            return movement.lengthSqr() >= MIN_KNOCKBACK_SQR;
+        if (LocalPlayerFallDamageTracker.INSTANCE.isCurrentFallDamage()
+            || PacketExtensionsKt.isMovementYFallDamage(motion)) {
+            return false;
         }
-        if (packet instanceof ClientboundExplodePacket explode) {
-            Vec3 knockback = explode.playerKnockback().orElse(null);
-            return knockback != null && knockback.lengthSqr() >= MIN_KNOCKBACK_SQR;
-        }
-        return false;
+        Vec3 movement = motion.movement();
+        return movement.lengthSqr() >= MIN_KNOCKBACK_SQR;
     }
 
     private static boolean isAutoFlushPacket(Packet<?> packet) {
@@ -296,7 +305,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
     private synchronized void resetState() {
         holding = false;
         deadline = 0;
-        lastRelease = 0;
+        groundedTicks = 0;
         combat = null;
     }
 
@@ -311,5 +320,5 @@ public final class ModuleKnockbackDelay extends ClientModule {
         flushIfReady(true);
     }
 
-    private record CombatState(LocalPlayer player, boolean canDelay, boolean grounded) { }
+    private record CombatState(LocalPlayer player, @Nullable Player target) { }
 }
