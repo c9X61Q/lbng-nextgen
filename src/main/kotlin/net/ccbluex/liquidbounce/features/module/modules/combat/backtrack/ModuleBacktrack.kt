@@ -37,6 +37,7 @@ import net.ccbluex.liquidbounce.features.blink.esp.BlinkEspNone
 import net.ccbluex.liquidbounce.features.blink.esp.BlinkEspWireframe
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleKnockbackDelay
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.KillAuraRequirements
 import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.mode.VelocityReduce
 import net.ccbluex.liquidbounce.utils.client.Chronometer
@@ -110,7 +111,7 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
             return@handler
         }
 
-        if (VelocityReduce.ownsIncomingBlinkQueue) {
+        if (VelocityReduce.ownsIncomingBlinkQueue || ModuleKnockbackDelay.INSTANCE.ownsIncomingBlinkQueue()) {
             return@handler
         }
 
@@ -173,6 +174,7 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
         }
 
         event.action = BlinkManager.Action.QUEUE
+        event.queueOwner = ModuleBacktrack
     }
 
     private fun getEspData(): BlinkEspData? {
@@ -198,7 +200,7 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
             return@handler
         }
 
-        if (VelocityReduce.ownsIncomingBlinkQueue) {
+        if (VelocityReduce.ownsIncomingBlinkQueue || ModuleKnockbackDelay.INSTANCE.ownsIncomingBlinkQueue()) {
             return@handler
         }
 
@@ -207,11 +209,13 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
         if (shouldCancelPackets()) {
             val now = System.currentTimeMillis()
             BlinkManager.flush { snapshot ->
-                snapshot.origin == TransferOrigin.INCOMING && snapshot.timestamp <= now - currentDelay
+                snapshot.origin == TransferOrigin.INCOMING
+                    && snapshot.queueOwner === ModuleBacktrack
+                    && snapshot.timestamp <= now - currentDelay
             }
         } else if (hadQueuedIncoming) {
-            BlinkManager.flush(TransferOrigin.INCOMING)
-            clear()
+            BlinkManager.flushIncomingQueuedBy(ModuleBacktrack)
+            clear(handlePackets = false)
         }
 
         if (!hasQueuedIncoming()) {
@@ -274,9 +278,11 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
 
     private fun clear(handlePackets: Boolean = true, clearOnly: Boolean = false, resetChronometer: Boolean = true) {
         if (handlePackets && !clearOnly) {
-            BlinkManager.flush(TransferOrigin.INCOMING)
+            BlinkManager.flushIncomingQueuedBy(ModuleBacktrack)
         } else if (clearOnly) {
-            BlinkManager.packetQueue.removeIf { snapshot -> snapshot.origin == TransferOrigin.INCOMING }
+            BlinkManager.packetQueue.removeIf { snapshot ->
+                snapshot.origin == TransferOrigin.INCOMING && snapshot.queueOwner === ModuleBacktrack
+            }
         }
 
         if (target != null && resetChronometer) {
@@ -313,6 +319,8 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
         target?.let { target -> target.isAlive && shouldBacktrack(target) } == true
 
     private fun hasQueuedIncoming() =
-        BlinkManager.packetQueue.any { snapshot -> snapshot.origin == TransferOrigin.INCOMING }
+        BlinkManager.packetQueue.any { snapshot ->
+            snapshot.origin == TransferOrigin.INCOMING && snapshot.queueOwner === ModuleBacktrack
+        }
 
 }
