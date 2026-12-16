@@ -7,7 +7,6 @@ package net.ccbluex.liquidbounce.features.module.modules.world.telly;
 
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
 import net.ccbluex.liquidbounce.event.events.PacketEvent;
-import net.ccbluex.liquidbounce.event.events.PlayerJumpEvent;
 import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
@@ -46,22 +45,14 @@ import java.util.List;
 /** Automatically jumps at the end of a flat runway and bridges along the player's movement. */
 public final class ModuleTelly extends ClientModule {
     public static final ModuleTelly INSTANCE = new ModuleTelly();
-    private static final int TAKEOFF_CORRECTION_TICKS = 6;
 
     private final TellyBridgePlanner planner = new TellyBridgePlanner();
     private @Nullable BlockPlacementTarget target;
     private @Nullable Rotation bridgeRotation;
-    private @Nullable Rotation takeoffRotation;
-    private int takeoffCorrectionTicks;
 
     private ModuleTelly() {
         super("Telly", ModuleCategories.WORLD);
         on(MovementInputEvent.class, this::handleMovement);
-        on(PlayerJumpEvent.class, event -> {
-            if (takeoffRotation != null) {
-                event.setYaw(takeoffRotation.yaw());
-            }
-        });
         on(RotationUpdateEvent.class, event -> {
             // Use the last reported position and look, before this tick's movement.
             place();
@@ -81,32 +72,17 @@ public final class ModuleTelly extends ClientModule {
             reset();
             return;
         }
-        boolean wasAirborne = takeoffCorrectionTicks > 0 || !player.onGround();
-        if (takeoffCorrectionTicks > 0) {
-            takeoffCorrectionTicks--;
-            if (takeoffCorrectionTicks == 0) {
-                takeoffRotation = null;
-            }
-        }
-        DirectionalInput input = event.getDirectionalInput();
         if (planner.updateInput(player, event.getDirectionalInput(), findBlock(player) != null)) {
-            takeoffCorrectionTicks = TAKEOFF_CORRECTION_TICKS;
-            takeoffRotation = input.isMoving() ? travelRotation(player, input) : null;
             event.setJump(true);
-        } else if (wasAirborne && takeoffCorrectionTicks > 0 && input.isMoving()) {
-            takeoffRotation = travelRotation(player, input);
         }
         Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
         if (!player.onGround() && target != null && rotation != null) {
+            DirectionalInput input = event.getDirectionalInput();
             DirectionalInput placementInput = placementInput(player, input, rotation);
             if (placementInput != input && canClickAfterCoasting(player, target, rotation)) {
                 event.setDirectionalInput(placementInput);
             }
         }
-    }
-
-    private static Rotation travelRotation(LocalPlayer player, DirectionalInput keys) {
-        return Rotation.fromRotationVec(TellyBridgePlanner.travelDirection(player, keys));
     }
 
     private static DirectionalInput placementInput(LocalPlayer player, DirectionalInput keys, Rotation rotation) {
@@ -222,8 +198,6 @@ public final class ModuleTelly extends ClientModule {
     private void reset() {
         target = null;
         bridgeRotation = null;
-        takeoffRotation = null;
-        takeoffCorrectionTicks = 0;
         planner.reset();
     }
 
