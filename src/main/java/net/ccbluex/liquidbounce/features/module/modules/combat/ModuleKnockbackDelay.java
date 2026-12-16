@@ -17,8 +17,8 @@ import net.ccbluex.liquidbounce.features.blink.BlinkManager;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
 import net.ccbluex.liquidbounce.features.module.ModuleCategories;
 import net.ccbluex.liquidbounce.features.module.modules.combat.backtrack.ModuleBacktrack;
-import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.ModuleVelocity;
 import net.ccbluex.liquidbounce.utils.combat.CombatExtensionsKt;
+import net.ccbluex.liquidbounce.utils.kotlin.EventPriorityConvention;
 import net.ccbluex.liquidbounce.utils.network.LocalPlayerFallDamageTracker;
 import net.ccbluex.liquidbounce.utils.network.PacketExtensionsKt;
 import net.minecraft.client.player.LocalPlayer;
@@ -28,6 +28,7 @@ import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.world.entity.player.Player;
@@ -52,6 +53,8 @@ public final class ModuleKnockbackDelay extends ClientModule {
     private static final double TARGET_RANGE = 5.0;
     private static final double TARGET_RANGE_SQR = TARGET_RANGE * TARGET_RANGE;
     private static final double TARGET_HALF_FOV = 45.0;
+    private static final double ATTACKER_RANGE = 8.0;
+    private static final long ATTACKER_MEMORY_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
     private static final int GROUNDED_DELAY_TICKS = 3;
 
     private final RangedValue<Integer> chance = integer("Chance", 40, 0, 100, "%");
@@ -63,6 +66,8 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
     private volatile @Nullable CombatState combat;
     private volatile @Nullable FrozenTarget frozenTarget;
+    private volatile @Nullable Player recentAttacker;
+    private volatile long recentAttackerAt;
     private volatile boolean holding;
     private long deadline;
     private int groundedTicks;
@@ -70,7 +75,9 @@ public final class ModuleKnockbackDelay extends ClientModule {
     private ModuleKnockbackDelay() {
         super("KnockbackDelay", ModuleCategories.COMBAT);
         on(GameTickEvent.class, event -> updateCombatState());
-        on(PacketEvent.class, this::onPacket);
+        // Run before Velocity can cancel the incoming knockback packet. KnockbackDelay
+        // still freezes the opponent when Velocity handles our own motion.
+        on(PacketEvent.class, EventPriorityConvention.FIRST_PRIORITY, this::onPacket);
         on(BlinkPacketEvent.class, this::onBlinkPacket);
         on(TickPacketProcessEvent.class, event -> flushIfReady(false));
         on(WorldChangeEvent.class, event -> {
@@ -158,11 +165,15 @@ public final class ModuleKnockbackDelay extends ClientModule {
     }
 
     private synchronized void onPacket(PacketEvent event) {
-        if (event.getOrigin() != TransferOrigin.INCOMING || !event.getOriginal() || event.isCancelled()) {
+        if (event.getOrigin() != TransferOrigin.INCOMING || !event.getOriginal()) {
             return;
         }
 
         Packet<?> packet = event.getPacket();
+        if (packet instanceof ClientboundDamageEventPacket damage) {
+            rememberAttacker(damage);
+            return;
+        }
         if (isAutoFlushPacket(packet)) {
             if (holding) {
                 holding = false;
@@ -184,8 +195,11 @@ public final class ModuleKnockbackDelay extends ClientModule {
             || getMc().getConnection() == null
             || state == null
             || state.player() != player
-            || state.target() == null
             || !canDelayInCurrentEnvironment(player)) {
+            return;
+        }
+        Player target = selectTarget(player, state);
+        if (target == null) {
             return;
         }
 
@@ -204,8 +218,42 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
         holding = true;
         deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
-        beginFrozenTarget(state.target());
+        beginFrozenTarget(target);
         releaseQueuedBacktrackPackets();
+    }
+
+    private void rememberAttacker(ClientboundDamageEventPacket damage) {
+        LocalPlayer player = getMc().player;
+        if (player == null || damage.entityId() != player.getId()) {
+            return;
+        }
+        Player attacker = player.level().getEntity(damage.sourceCauseId()) instanceof Player cause
+            && cause != player && cause.isAlive() ? cause
+            : player.level().getEntity(damage.sourceDirectId()) instanceof Player direct
+                && direct != player && direct.isAlive() ? direct : null;
+        if (attacker != null) {
+            recentAttacker = attacker;
+            recentAttackerAt = System.nanoTime();
+        }
+    }
+
+    private @Nullable Player selectTarget(LocalPlayer player, CombatState state) {
+        Player target = state.target();
+        if (target != null && !target.isRemoved() && target.level() == player.level()) {
+            return target;
+        }
+        Player attacker = recentAttacker;
+        long elapsed = System.nanoTime() - recentAttackerAt;
+        if (attacker != null
+            && !attacker.isRemoved()
+            && attacker.isAlive()
+            && attacker.level() == player.level()
+            && elapsed >= 0
+            && elapsed <= ATTACKER_MEMORY_NANOS
+            && attacker.distanceToSqr(player) <= ATTACKER_RANGE * ATTACKER_RANGE) {
+            return attacker;
+        }
+        return null;
     }
 
     private synchronized void onBlinkPacket(BlinkPacketEvent event) {
@@ -351,13 +399,14 @@ public final class ModuleKnockbackDelay extends ClientModule {
     private static boolean isPlayerEligible(@Nullable LocalPlayer player) {
         return player != null
             && !player.isDeadOrDying()
-            && !player.isSpectator()
-            && !ModuleVelocity.INSTANCE.getRunning();
+            && !player.isSpectator();
     }
 
     private synchronized void resetState() {
         holding = false;
         frozenTarget = null;
+        recentAttacker = null;
+        recentAttackerAt = 0;
         deadline = 0;
         groundedTicks = 0;
         combat = null;
