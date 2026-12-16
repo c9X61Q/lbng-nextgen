@@ -350,7 +350,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
     private static boolean isPlayerEligible(@Nullable LocalPlayer player) {
         return player != null
-            && !player.isDying()
+            && !player.isDeadOrDying()
             && !player.isSpectator()
             && !ModuleVelocity.INSTANCE.getRunning();
     }
