@@ -50,6 +50,12 @@ class BlinkPacketEvent(
             field = value
         }
 
+    /**
+     * Identifies the module that queued this packet so another packet-holding module
+     * can flush its own queue without releasing unrelated packets.
+     */
+    var queueOwner: Any? = null
+
 }
 
 @AddonApi

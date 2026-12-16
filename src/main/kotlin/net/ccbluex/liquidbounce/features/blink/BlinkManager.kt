@@ -110,7 +110,7 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
             return@handler
         }
 
-        if (fireEvent(null, TransferOrigin.OUTGOING) == Action.FLUSH) {
+        if (fireEvent(null, TransferOrigin.OUTGOING).action == Action.FLUSH) {
             flush(TransferOrigin.OUTGOING)
         }
     }
@@ -122,7 +122,7 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
             return@handler
         }
 
-        if (fireEvent(null, TransferOrigin.INCOMING) == Action.FLUSH) {
+        if (fireEvent(null, TransferOrigin.INCOMING).action == Action.FLUSH) {
             flush(TransferOrigin.INCOMING)
         }
     }
@@ -138,7 +138,8 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
         val origin = event.origin
 
         // If we shouldn't lag, don't do anything
-        val lagResult = fireEvent(packet, origin)
+        val blinkEvent = fireEvent(packet, origin)
+        val lagResult = blinkEvent.action
         if (lagResult == Action.FLUSH) {
             flush(origin)
             return@handler
@@ -189,7 +190,8 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
             PacketSnapshot(
                 packet,
                 origin,
-                System.currentTimeMillis()
+                System.currentTimeMillis(),
+                blinkEvent.queueOwner
             )
         )
     }
@@ -237,6 +239,12 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
 
     fun flush(origin: TransferOrigin) {
         flush { it.origin == origin }
+    }
+
+    fun flushIncomingQueuedBy(owner: Any) {
+        flush { snapshot ->
+            snapshot.origin == TransferOrigin.INCOMING && snapshot.queueOwner === owner
+        }
     }
 
     fun flush(count: Int) {
@@ -293,7 +301,7 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
     }
 
     private fun fireEvent(packet: Packet<*>?, origin: TransferOrigin) =
-        EventManager.callEvent(BlinkPacketEvent(packet, origin)).action
+        EventManager.callEvent(BlinkPacketEvent(packet, origin))
 
     enum class Action(val priority: Int) {
         FLUSH(0),
@@ -307,5 +315,6 @@ object BlinkManager : EventListener, ValueGroup("BlinkManager") {
 data class PacketSnapshot(
     val packet: Packet<*>,
     val origin: TransferOrigin,
-    val timestamp: Long
+    val timestamp: Long,
+    val queueOwner: Any? = null
 )
