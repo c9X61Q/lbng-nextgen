@@ -39,7 +39,9 @@ final class TellyBridgePlanner {
 
         Vec3 direction = travelDirection(player, keys);
         if (!player.onGround()) {
-            travel = direction;
+            if (direction.horizontalDistanceSqr() > EPSILON) {
+                travel = direction;
+            }
             return false;
         }
 
@@ -50,7 +52,7 @@ final class TellyBridgePlanner {
             Vec3 previousStep = run.landingMotion;
             support = findFooting(player, body.move(-previousStep.x, 0, -previousStep.z));
         }
-        reset();
+        resetRun();
         if (support == null || !canBuild || direction.horizontalDistanceSqr() < EPSILON
             || !runsOutOfFooting(player, direction)) {
             return false;
@@ -59,6 +61,22 @@ final class TellyBridgePlanner {
         run = new Run(support.getY());
         travel = direction;
         return true;
+    }
+
+    /**
+     * Whether the next movement-input tick is expected to take off from the current footing.
+     * Used to prepare the takeoff rotation before the jump vector is constructed.
+     */
+    public boolean isAtTakeoffEdge(LocalPlayer player, DirectionalInput keys) {
+        if (player.isPassenger() || player.getAbilities().flying || player.isInWater() || player.isFallFlying()
+            || !player.onGround()) {
+            return false;
+        }
+        Vec3 direction = travelDirection(player, keys);
+        if (direction.horizontalDistanceSqr() < EPSILON) {
+            return false;
+        }
+        return findFooting(player, player.getBoundingBox()) != null && runsOutOfFooting(player, direction);
     }
 
     public @Nullable BlockPlacementTarget findTarget(LocalPlayer player, @Nullable Rotation previousLook) {
@@ -86,13 +104,13 @@ final class TellyBridgePlanner {
             // Aim for the landing height. The actual click still requires the player to stop at that height.
             movement = new Vec3(movement.x, floor - player.getY(), movement.z);
         }
-        Vec3 position = player.position().add(movement);
+        Vec3 position = predictedPosition(player, movement, floor, active.floorY);
         AABB body = player.getBoundingBox().move(movement);
-        Vec3 landing = player.onGround() ? position : predictLanding(player, movement, floor);
+        Vec3 landing = predictLanding(player, movement, floor);
         boolean supported = isSupport(player, BlockPos.containing(position.x, active.floorY, position.z));
         BlockPlacementTarget target = supported ? null
             : findTargetIn(player, active.floorY, position, movement, body, body, landing, previousLook);
-        if (target != null || movement.horizontalDistanceSqr() < 0.02 * 0.02) {
+        if (target != null) {
             return target;
         }
         // At a diagonal corner the next foothold may touch the old bridge only at a vertex.
@@ -104,26 +122,73 @@ final class TellyBridgePlanner {
                 return target;
             }
         }
-        // Look ahead along the current motion while there is still time to turn.
-        // The eventual click is rechecked against the actual body and reported look.
-        double futureY = movement.y;
-        double verticalSpeed = movement.y;
-        for (int step = 2; step <= 5; step++) {
-            verticalSpeed = (verticalSpeed - 0.08) * 0.98;
-            futureY = player.onGround() ? 0 : Math.max(floor - player.getY(), futureY + verticalSpeed);
-            Vec3 futureMovement = new Vec3(movement.x * step, futureY, movement.z * step);
-            Vec3 future = player.position().add(futureMovement);
-            if (isSupport(player, BlockPos.containing(future.x, active.floorY, future.z))) {
-                continue;
-            }
-            AABB futureBody = player.getBoundingBox().move(futureMovement);
-            target = findTargetIn(player, active.floorY, future, futureMovement, futureBody,
-                futureBody.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), landing, previousLook);
-            if (target != null) {
-                return target;
+        if (movement.horizontalDistanceSqr() >= 0.02 * 0.02) {
+            // Look ahead along the current airborne trajectory while there is still time to turn.
+            // Stop once the trajectory reaches the landing floor so we do not aim past where we land.
+            double rawY = player.getY() + movement.y;
+            double verticalSpeed = movement.y;
+            for (int step = 2; step <= 5; step++) {
+                verticalSpeed = (verticalSpeed - 0.08) * 0.98;
+                rawY += verticalSpeed;
+                if (rawY < floor - EPSILON) {
+                    break;
+                }
+                Vec3 futureMovement = new Vec3(movement.x * step, rawY - player.getY(), movement.z * step);
+                Vec3 future = player.position().add(futureMovement);
+                if (isSupport(player, BlockPos.containing(future.x, active.floorY, future.z))) {
+                    continue;
+                }
+                AABB futureBody = player.getBoundingBox().move(futureMovement);
+                target = findTargetIn(player, active.floorY, future, futureMovement, futureBody,
+                    futureBody.inflate(CORNER_MARGIN, 0, CORNER_MARGIN), landing, previousLook);
+                if (target != null) {
+                    return target;
+                }
             }
         }
+        boolean landingSupported = isSupport(player, BlockPos.containing(landing.x, active.floorY, landing.z));
+        if (!supported || !landingSupported) {
+            // If the player crossed past the runway edge while still turning around, search within
+            // interaction range so the bridge can chain forward from the last solid block.
+            double reach = player.blockInteractionRange();
+            return findTargetIn(player, active.floorY, position, movement, body,
+                player.getBoundingBox().inflate(reach, 0, reach), landing, previousLook);
+        }
         return null;
+    }
+
+    /**
+     * The nearest bridge area the player can occupy after the next movement update. A line-only
+     * projection would aim on the far side of a two-block wall while the player is still stuck on
+     * the near side. Once the feet clear the wall, the ordinary travel line is used again.
+     */
+    private Vec3 predictedPosition(LocalPlayer player, Vec3 movement, double floor, int bridgeFloorY) {
+        Vec3 candidate = player.position().add(movement);
+        AABB projected = player.getBoundingBox().move(new Vec3(movement.x, 0, movement.z));
+        boolean blocked = false;
+        for (BlockPos pos : BlockPos.betweenClosed(
+            Mth.floor(projected.minX + EPSILON), bridgeFloorY + 1, Mth.floor(projected.minZ + EPSILON),
+            Mth.floor(projected.maxX - EPSILON), bridgeFloorY + 2, Mth.floor(projected.maxZ - EPSILON)
+        )) {
+            if (isSupport(player, pos)) {
+                blocked = true;
+                break;
+            }
+        }
+        if (!blocked) {
+            return candidate.y < floor - EPSILON ? new Vec3(candidate.x, floor, candidate.z) : candidate;
+        }
+
+        Vec3 position = player.position();
+        for (int tick = 0; tick < 10; tick++) {
+            position = position.add(movement);
+            if (position.y >= floor) {
+                return new Vec3(position.x, floor, position.z);
+            }
+            movement = new Vec3(movement.x * 0.91 + travel.x * 0.02, (movement.y - 0.08) * 0.98,
+                movement.z * 0.91 + travel.z * 0.02);
+        }
+        return new Vec3(position.x, floor, position.z);
     }
 
     private @Nullable BlockPlacementTarget findTargetIn(
@@ -290,12 +355,16 @@ final class TellyBridgePlanner {
     }
 
     public void reset() {
+        resetRun();
+    }
+
+    private void resetRun() {
         run = null;
         aimedTarget = null;
         travel = Vec3.ZERO;
     }
 
-    private static Vec3 travelDirection(LocalPlayer player, DirectionalInput keys) {
+    static Vec3 travelDirection(LocalPlayer player, DirectionalInput keys) {
         int forward = (keys.getForwards() ? 1 : 0) - (keys.getBackwards() ? 1 : 0);
         int sideways = (keys.getLeft() ? 1 : 0) - (keys.getRight() ? 1 : 0);
         return Entity.getInputVector(new Vec3(sideways, 0, forward), 1f, player.getYRot());
@@ -322,18 +391,21 @@ final class TellyBridgePlanner {
 
     private static boolean runsOutOfFooting(LocalPlayer player, Vec3 direction) {
         AABB body = player.getBoundingBox();
-        Vec3 reachable = Entity.collideBoundingBox(player, direction, body, player.level(), List.of());
-        if (reachable.horizontalDistanceSqr() < EPSILON) {
-            return false;
-        }
-
         for (int i = 1; i <= 4; i++) {
-            AABB projected = body.move(reachable.scale(i / 4.0));
+            Vec3 intended = direction.scale(i / 4.0);
+            Vec3 reachable = Entity.collideBoundingBox(player, intended, body, player.level(), List.of());
+            AABB projected = body.move(reachable);
             AABB footing = new AABB(
                 projected.minX + EPSILON, projected.minY - FOOTING_DEPTH, projected.minZ + EPSILON,
                 projected.maxX - EPSILON, projected.minY, projected.maxZ - EPSILON
             );
             if (!player.level().getBlockCollisions(player, footing).iterator().hasNext()) {
+                return true;
+            }
+            if (reachable.horizontalDistanceSqr() + EPSILON < intended.horizontalDistanceSqr()
+                && player.level().noCollision(player, projected.move(0, 1.0 + EPSILON, 0))) {
+                // A single course of blocks across the travel line is a jumpable obstacle.
+                // Start while it is still in reach instead of walking into it and losing speed.
                 return true;
             }
         }
