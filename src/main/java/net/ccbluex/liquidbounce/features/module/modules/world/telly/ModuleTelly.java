@@ -7,7 +7,9 @@ package net.ccbluex.liquidbounce.features.module.modules.world.telly;
 
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
 import net.ccbluex.liquidbounce.event.events.PacketEvent;
+import net.ccbluex.liquidbounce.event.events.PlayerJumpEvent;
 import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
+import net.ccbluex.liquidbounce.event.events.TransferOrigin;
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
 import net.ccbluex.liquidbounce.features.module.ModuleCategories;
@@ -45,14 +47,27 @@ import java.util.List;
 /** Automatically jumps at the end of a flat runway and bridges along the player's movement. */
 public final class ModuleTelly extends ClientModule {
     public static final ModuleTelly INSTANCE = new ModuleTelly();
+    private static final float TURN_YAW_STEP = 27.5f;
+    private static final float TURN_PITCH_STEP = 27.5f;
+    private static final int TAKEOFF_CORRECTION_TICKS = 6;
 
     private final TellyBridgePlanner planner = new TellyBridgePlanner();
     private @Nullable BlockPlacementTarget target;
     private @Nullable Rotation bridgeRotation;
+    private @Nullable Rotation takeoffRotation;
+    private int takeoffCorrectionTicks;
+    private boolean positivePitchBias;
+    private boolean catchUpTakeoffTurn;
+    private DirectionalInput lastDirectionalInput = DirectionalInput.NONE;
 
     private ModuleTelly() {
         super("Telly", ModuleCategories.WORLD);
         on(MovementInputEvent.class, this::handleMovement);
+        on(PlayerJumpEvent.class, event -> {
+            if (takeoffRotation != null) {
+                event.setYaw(takeoffRotation.yaw());
+            }
+        });
         on(RotationUpdateEvent.class, event -> {
             // Use the last reported position and look, before this tick's movement.
             place();
@@ -60,8 +75,12 @@ public final class ModuleTelly extends ClientModule {
         });
         on(WorldChangeEvent.class, event -> reset());
         on(PacketEvent.class, event -> {
-            if (event.getPacket() instanceof ClientboundPlayerPositionPacket) {
-                getMc().execute(this::reset);
+            if (event.getOrigin() == TransferOrigin.INCOMING
+                && event.getPacket() instanceof ClientboundPlayerPositionPacket positionPacket) {
+                LocalPlayer current = getMc().player;
+                Vec3 previous = current == null ? null : current.position();
+                Vec3 destination = positionPacket.change().position();
+                getMc().execute(() -> handlePositionCorrection(previous, destination));
             }
         });
     }
@@ -72,17 +91,33 @@ public final class ModuleTelly extends ClientModule {
             reset();
             return;
         }
-        if (planner.updateInput(player, event.getDirectionalInput(), findBlock(player) != null)) {
+        boolean wasAirborne = takeoffCorrectionTicks > 0 || !player.onGround();
+        if (takeoffCorrectionTicks > 0) {
+            takeoffCorrectionTicks--;
+            if (takeoffCorrectionTicks == 0) {
+                takeoffRotation = null;
+            }
+        }
+        DirectionalInput input = event.getDirectionalInput();
+        lastDirectionalInput = input;
+        if (planner.updateInput(player, input, findBlock(player) != null)) {
+            takeoffCorrectionTicks = TAKEOFF_CORRECTION_TICKS;
+            takeoffRotation = input.isMoving() ? travelRotation(player, input) : null;
             event.setJump(true);
+        } else if (wasAirborne && takeoffCorrectionTicks > 0 && input.isMoving()) {
+            takeoffRotation = travelRotation(player, input);
         }
         Rotation rotation = RotationManager.INSTANCE.getCurrentRotation();
         if (!player.onGround() && target != null && rotation != null) {
-            DirectionalInput input = event.getDirectionalInput();
             DirectionalInput placementInput = placementInput(player, input, rotation);
             if (placementInput != input && canClickAfterCoasting(player, target, rotation)) {
                 event.setDirectionalInput(placementInput);
             }
         }
+    }
+
+    private static Rotation travelRotation(LocalPlayer player, DirectionalInput keys) {
+        return Rotation.fromRotationVec(TellyBridgePlanner.travelDirection(player, keys));
     }
 
     private static DirectionalInput placementInput(LocalPlayer player, DirectionalInput keys, Rotation rotation) {
@@ -91,7 +126,7 @@ public final class ModuleTelly extends ClientModule {
         float yaw = (player.getYRot() - rotation.yaw()) * Mth.DEG_TO_RAD;
         float sin = Mth.sin(yaw);
         float cos = Mth.cos(yaw);
-        if (Math.round(forward * cos + sideways * sin) >= 0) {
+        if (forward * cos + sideways * sin >= -1.0E-4f) {
             return keys;
         }
         int strafe = Math.round(sideways * cos - forward * sin);
@@ -100,7 +135,7 @@ public final class ModuleTelly extends ClientModule {
         }
         int strafeForward = Math.round(-strafe * sin);
         int strafeSideways = Math.round(strafe * cos);
-        return Math.round(strafeForward * cos + strafeSideways * sin) < 0
+        return strafeForward * cos + strafeSideways * sin < -1.0E-4f
             ? DirectionalInput.NONE : new DirectionalInput(strafeForward, strafeSideways);
     }
 
@@ -121,31 +156,78 @@ public final class ModuleTelly extends ClientModule {
             reset();
             return;
         }
-        var integratedServer = getMc().getSingleplayerServer();
-        boolean online = integratedServer == null || integratedServer.isPublished();
-        target = planner.findTarget(player, online ? bridgeRotation : null);
-        if (target != null) {
-            Rotation desired = target.getRotation();
-            Rotation from = bridgeRotation == null ? desired : bridgeRotation;
-            bridgeRotation = new Rotation(
-                from.yaw() + Mth.clamp(Mth.wrapDegrees(desired.yaw() - from.yaw()), -25f, 25f),
-                from.pitch() + Mth.clamp(desired.pitch() - from.pitch(), -25f, 25f), false
+        boolean hasBlock = findBlock(player) != null;
+        boolean takeoffNow = player.onGround() && lastDirectionalInput.isMoving() && hasBlock
+            && planner.isAtTakeoffEdge(player, lastDirectionalInput);
+
+        Rotation targetLook = bridgeRotation != null ? bridgeRotation : takeoffRotation;
+        target = planner.findTarget(player, targetLook);
+
+        if (takeoffNow) {
+            Rotation takeoff = travelRotation(player, lastDirectionalInput);
+            bridgeRotation = takeoff;
+            catchUpTakeoffTurn = true;
+            Rotation takeoffLook = stepTowardsLimited(
+                RotationManager.INSTANCE.getActualServerRotation(), takeoff, 159f
             );
-        } else if (!planner.isActive() && bridgeRotation != null) {
-            float remainingYaw = Mth.wrapDegrees(player.getYRot() - bridgeRotation.yaw());
-            float remainingPitch = player.getXRot() - bridgeRotation.pitch();
-            bridgeRotation = Math.abs(remainingYaw) <= 25f && Math.abs(remainingPitch) <= 25f ? null : new Rotation(
-                bridgeRotation.yaw() + Mth.clamp(remainingYaw, -25f, 25f),
-                bridgeRotation.pitch() + Mth.clamp(remainingPitch, -25f, 25f), false
-            );
-        }
-        if (bridgeRotation != null) {
-            MovementCorrection movementCorrection = online ? MovementCorrection.SILENT : MovementCorrection.OFF;
             RotationManager.INSTANCE.setRotationTarget(
-                new RotationTarget(bridgeRotation, null, List.of(), 1, 1f, true, movementCorrection, null),
+                new RotationTarget(takeoffLook, null, List.of(), 1, 1f, true, MovementCorrection.OFF, null),
+                Priority.IMPORTANT_FOR_PLAYER_LIFE, this
+            );
+            target = null;
+            return;
+        } else if (target != null) {
+            Rotation desired = target.getRotation();
+            Rotation from = bridgeRotation != null ? bridgeRotation
+                : takeoffRotation != null ? takeoffRotation
+                : RotationManager.INSTANCE.getActualServerRotation();
+            bridgeRotation = stepTurnTowards(from, desired);
+            if (catchUpTakeoffTurn) {
+                bridgeRotation = stepTurnTowards(bridgeRotation, desired);
+                catchUpTakeoffTurn = false;
+            }
+        } else if (bridgeRotation != null && player.onGround()) {
+            bridgeRotation = null;
+        }
+
+        if (bridgeRotation != null) {
+            RotationManager.INSTANCE.setRotationTarget(
+                new RotationTarget(
+                    applyPitchRhythm(bridgeRotation), null, List.of(), 1, 1f, true, MovementCorrection.SILENT, null
+                ),
                 Priority.IMPORTANT_FOR_PLAYER_LIFE, this
             );
         }
+    }
+
+    private Rotation stepTurnTowards(Rotation from, Rotation to) {
+        return new Rotation(
+            from.yaw() + Mth.clamp(Mth.wrapDegrees(to.yaw() - from.yaw()), -TURN_YAW_STEP, TURN_YAW_STEP),
+            from.pitch() + Mth.clamp(to.pitch() - from.pitch(), -TURN_PITCH_STEP, TURN_PITCH_STEP),
+            false
+        );
+    }
+
+    private static Rotation stepTowardsLimited(Rotation from, Rotation to, float maxStep) {
+        return new Rotation(
+            from.yaw() + Mth.clamp(Mth.wrapDegrees(to.yaw() - from.yaw()), -maxStep, maxStep),
+            from.pitch() + Mth.clamp(to.pitch() - from.pitch(), -maxStep, maxStep),
+            false
+        );
+    }
+
+    private Rotation applyPitchRhythm(Rotation planned) {
+        Rotation actual = RotationManager.INSTANCE.getActualServerRotation();
+        float deltaYaw = Math.abs(Mth.wrapDegrees(planned.yaw() - actual.yaw()));
+        float deltaPitch = Math.abs(planned.pitch() - actual.pitch());
+        if (deltaYaw <= 10f || deltaPitch <= 10f) {
+            return planned;
+        }
+        positivePitchBias = !positivePitchBias;
+        float adjustedPitch = Mth.clamp(
+            planned.pitch() + (positivePitchBias ? 0.3f : -0.3f), -90f, 90f
+        );
+        return new Rotation(planned.yaw(), adjustedPitch, false);
     }
 
     private void place() {
@@ -178,6 +260,14 @@ public final class ModuleTelly extends ClientModule {
         }
     }
 
+    private void handlePositionCorrection(@Nullable Vec3 previous, Vec3 destination) {
+        if (previous == null || previous.distanceToSqr(destination) > 36.0) {
+            reset();
+            return;
+        }
+        target = null;
+    }
+
     private boolean canBridge(@Nullable LocalPlayer player) {
         return player != null && getMc().gameMode != null && getMc().gui.screen() == null
             && !getMc().options.keyShift.isDown() && !player.isDeadOrDying() && !player.isSpectator()
@@ -198,6 +288,11 @@ public final class ModuleTelly extends ClientModule {
     private void reset() {
         target = null;
         bridgeRotation = null;
+        takeoffRotation = null;
+        takeoffCorrectionTicks = 0;
+        positivePitchBias = false;
+        catchUpTakeoffTurn = false;
+        lastDirectionalInput = DirectionalInput.NONE;
         planner.reset();
     }
 
