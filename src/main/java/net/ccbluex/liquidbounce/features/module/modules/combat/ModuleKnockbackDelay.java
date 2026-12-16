@@ -56,12 +56,13 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
     private final RangedValue<Integer> chance = integer("Chance", 40, 0, 100, "%");
     private final RangedValue<IntRange> airDelay = intRange("AirDelay", new IntRange(50, 100),
-        new IntRange(0, 500), "ms");
+        new IntRange(0, 5000), "ms");
     private final RangedValue<IntRange> groundDelay = intRange("GroundDelay", new IntRange(200, 250),
-        new IntRange(0, 500), "ms");
+        new IntRange(0, 5000), "ms");
     private final Value<Boolean> waterCheck = bool("WaterCheck", false);
 
     private volatile @Nullable CombatState combat;
+    private volatile @Nullable FrozenTarget frozenTarget;
     private volatile boolean holding;
     private long deadline;
     private int groundedTicks;
@@ -165,6 +166,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
         if (isAutoFlushPacket(packet)) {
             if (holding) {
                 holding = false;
+                frozenTarget = null;
             }
             if (packet instanceof ClientboundRespawnPacket || packet instanceof ClientboundPlayerPositionPacket) {
                 combat = null;
@@ -202,6 +204,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
         holding = true;
         deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
+        beginFrozenTarget(state.target());
         releaseQueuedBacktrackPackets();
     }
 
@@ -228,6 +231,7 @@ public final class ModuleKnockbackDelay extends ClientModule {
         }
         if (isAutoFlushPacket(packet)) {
             holding = false;
+            frozenTarget = null;
             return;
         }
 
@@ -253,6 +257,8 @@ public final class ModuleKnockbackDelay extends ClientModule {
             return;
         }
 
+        pinFrozenTarget();
+
         synchronized (this) {
             if (!holding) {
                 return;
@@ -262,12 +268,59 @@ public final class ModuleKnockbackDelay extends ClientModule {
             }
 
             holding = false;
+            frozenTarget = null;
             // Keep the state monitor until the queue has drained so an incoming packet
             // cannot overtake packets that are still waiting for their deadline.
             BlinkManager.INSTANCE.flush(snapshot ->
                 snapshot.origin() == TransferOrigin.INCOMING && snapshot.queueOwner() == this
             );
         }
+    }
+
+    private void beginFrozenTarget(Player target) {
+        if (!getMc().isSameThread()) {
+            getMc().execute(() -> beginFrozenTarget(target));
+            return;
+        }
+
+        LocalPlayer player = getMc().player;
+        if (!holding || frozenTarget != null || player == null
+            || target.isRemoved() || target.level() != player.level()) {
+            return;
+        }
+
+        float partialTicks = getMc().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        FrozenTarget snapshot = new FrozenTarget(
+            target,
+            target.getPosition(partialTicks),
+            target.getYRot(),
+            target.getXRot()
+        );
+        synchronized (this) {
+            if (!holding) {
+                return;
+            }
+            frozenTarget = snapshot;
+        }
+        pin(snapshot);
+    }
+
+    private void pinFrozenTarget() {
+        if (!holding) {
+            return;
+        }
+        FrozenTarget snapshot = frozenTarget;
+        LocalPlayer player = getMc().player;
+        if (snapshot == null || player == null
+            || snapshot.entity().isRemoved() || snapshot.entity().level() != player.level()) {
+            return;
+        }
+        pin(snapshot);
+    }
+
+    private static void pin(FrozenTarget snapshot) {
+        snapshot.entity().snapTo(snapshot.position(), snapshot.yRot(), snapshot.xRot());
+        snapshot.entity().setDeltaMovement(Vec3.ZERO);
     }
 
     private boolean canDelayInCurrentEnvironment(LocalPlayer player) {
@@ -297,13 +350,14 @@ public final class ModuleKnockbackDelay extends ClientModule {
 
     private static boolean isPlayerEligible(@Nullable LocalPlayer player) {
         return player != null
-            && !player.isDeadOrDying()
+            && !player.isDying()
             && !player.isSpectator()
             && !ModuleVelocity.INSTANCE.getRunning();
     }
 
     private synchronized void resetState() {
         holding = false;
+        frozenTarget = null;
         deadline = 0;
         groundedTicks = 0;
         combat = null;
@@ -321,4 +375,6 @@ public final class ModuleKnockbackDelay extends ClientModule {
     }
 
     private record CombatState(LocalPlayer player, @Nullable Player target) { }
+
+    private record FrozenTarget(Player entity, Vec3 position, float yRot, float xRot) { }
 }
