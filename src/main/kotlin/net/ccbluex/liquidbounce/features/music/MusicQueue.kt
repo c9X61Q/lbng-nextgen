@@ -45,6 +45,8 @@ class MusicQueue(private val random: Random = Random.Default) {
     private val lock = Any()
     private var items: List<MusicTrack> = emptyList()
     private var cursor = -1
+    // Removing the playing row selects its successor before the old audio finishes.
+    private var successorPending = false
 
     @Volatile
     var mode: PlaybackMode = PlaybackMode.SEQUENTIAL
@@ -62,6 +64,7 @@ class MusicQueue(private val random: Random = Random.Default) {
      */
     fun replace(newTracks: List<MusicTrack>, startAt: Int = 0): MusicTrack? = synchronized(lock) {
         items = newTracks.toList()
+        successorPending = false
         cursor = if (items.isEmpty()) -1 else startAt.coerceIn(0, items.lastIndex)
         items.getOrNull(cursor)
     }
@@ -79,6 +82,7 @@ class MusicQueue(private val random: Random = Random.Default) {
     fun removeAt(index: Int) = synchronized(lock) {
         if (index !in items.indices) return@synchronized
         items = items.filterIndexed { position, _ -> position != index }
+        if (index == cursor) successorPending = index < items.size
         cursor = when {
             items.isEmpty() -> -1
             index < cursor -> cursor - 1
@@ -89,6 +93,7 @@ class MusicQueue(private val random: Random = Random.Default) {
 
     fun clear() = synchronized(lock) {
         items = emptyList()
+        successorPending = false
         cursor = -1
     }
 
@@ -101,6 +106,12 @@ class MusicQueue(private val random: Random = Random.Default) {
      */
     fun next(auto: Boolean): MusicTrack? = synchronized(lock) {
         if (items.isEmpty()) return@synchronized null
+        if (successorPending) {
+            successorPending = false
+            if (!auto || mode != PlaybackMode.SHUFFLE) return@synchronized items[cursor]
+            cursor = random.nextInt(items.size)
+            return@synchronized items[cursor]
+        }
         if (auto && mode == PlaybackMode.REPEAT_ONE) return@synchronized items.getOrNull(cursor)
 
         val target = when {
@@ -114,6 +125,7 @@ class MusicQueue(private val random: Random = Random.Default) {
     }
 
     fun previous(): MusicTrack? = synchronized(lock) {
+        successorPending = false
         if (items.isEmpty()) return@synchronized null
         cursor = if (cursor <= 0) items.lastIndex else cursor - 1
         items[cursor]
@@ -122,11 +134,13 @@ class MusicQueue(private val random: Random = Random.Default) {
     /** Moves to a queued track by position, which is what a click on a queue row means. */
     fun jumpTo(index: Int): MusicTrack? = synchronized(lock) {
         if (index !in items.indices) return@synchronized null
+        successorPending = false
         cursor = index
         items[cursor]
     }
 
     fun seekToEnd() = synchronized(lock) {
+        successorPending = false
         cursor = items.lastIndex
     }
 

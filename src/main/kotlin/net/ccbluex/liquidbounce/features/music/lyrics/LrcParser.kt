@@ -19,6 +19,8 @@ data class LyricLine(
     val translation: String? = null,
     /** Word timings when the source provides them, `null` for a plain line. */
     val words: List<LyricWord>? = null,
+    /** Timed line length from YRC, when the source provides one instead of only per-word durations. */
+    val durationMillis: Long? = null,
 ) {
     /** Characters of [text] that have been sung at [positionMillis], for word-by-word highlighting. */
     fun sungCharactersAt(positionMillis: Long): Int {

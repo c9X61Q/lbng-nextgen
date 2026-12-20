@@ -42,7 +42,7 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoWeapon
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleFakeLag
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleHitbox
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleKeepSprint
-import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleKnockbackDelay
+import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoMace
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleMaceKill
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleNoMissCooldown
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleSuperKnockback
@@ -512,11 +512,11 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSuperKnockback,
             ModuleTickBase,
             ModuleVelocity,
-            ModuleKnockbackDelay.INSTANCE,
             ModuleBacktrack,
             ModuleSwordBlock,
             ModuleAutoShoot,
             ModuleKeepSprint,
+            ModuleAutoMace.INSTANCE,
             ModuleMaceKill,
             ModuleSpearKill,
             ModuleNoMissCooldown,

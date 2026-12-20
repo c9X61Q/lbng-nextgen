@@ -40,25 +40,25 @@ object YrcParser {
         val lines = ArrayList<LyricLine>()
         for (raw in source.lineSequence()) {
             val lineMatch = LINE.matchEntire(raw.trim()) ?: continue
-            val lineStart = lineMatch.groupValues[1].toLong()
+            val lineStart = lineMatch.groupValues[1].toLongOrNull() ?: continue
+            val lineDuration = lineMatch.groupValues[2].toLongOrNull() ?: continue
             val body = lineMatch.groupValues[3]
             val words = WORD.findAll(body).mapNotNull { match ->
                 val text = match.groupValues[3]
-                if (text.isEmpty()) {
-                    null
-                } else {
-                    LyricWord(
-                        timeMillis = match.groupValues[1].toLong(),
-                        durationMillis = match.groupValues[2].toLong(),
-                        text = text,
-                    )
-                }
+                val start = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+                val length = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+                if (text.isEmpty()) null else LyricWord(start, length, text)
             }.toList()
             if (words.isEmpty()) continue
 
             val text = words.joinToString("") { it.text }.trim()
             if (text.isEmpty()) continue
-            lines += LyricLine(timeMillis = lineStart, text = text, words = words)
+            lines += LyricLine(
+                timeMillis = lineStart,
+                text = text,
+                words = words,
+                durationMillis = lineDuration,
+            )
         }
 
         lines.sortBy { it.timeMillis }

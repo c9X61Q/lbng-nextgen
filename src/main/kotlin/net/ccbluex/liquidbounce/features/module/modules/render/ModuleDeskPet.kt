@@ -30,6 +30,7 @@ import net.ccbluex.liquidbounce.features.hud.live2d.Live2DModel
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DModelRenderState
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.render.clipToViewport
 import net.ccbluex.liquidbounce.render.copyPosePooled
 import net.ccbluex.liquidbounce.render.getBounds
 import net.ccbluex.liquidbounce.utils.client.clientIdentifier
@@ -244,12 +245,12 @@ object ModuleDeskPet : ClientModule("DeskPet", ModuleCategories.RENDER, aliases 
     ): FloatArray {
         val width = petSize
         val height = width / PET_ASPECT
-        return floatArrayOf(
+        val (left, top) = clampDeskPetOrigin(
+            guiWidth, guiHeight, width, height,
             guiWidth - width - MARGIN_RIGHT - offsetXValue.get(),
             guiHeight - height - MARGIN_BOTTOM - offsetYValue.get(),
-            width,
-            height,
         )
+        return floatArrayOf(left, top, width, height)
     }
 
     /**
@@ -377,6 +378,7 @@ object ModuleDeskPet : ClientModule("DeskPet", ModuleCategories.RENDER, aliases 
         // The model's art reaches past its canvas - the soft shadow meshes live out there - and Cubism clips those to
         // the canvas. Without the same clip they are drawn as long stray slivers across the screen.
         val bounds = context.getBounds(left, top, left + width, top + height)
+            .clipToViewport(context.guiWidth(), context.guiHeight()) ?: return
 
         // One element, one texture, one pipeline. Minecraft groups GUI elements by pipeline and texture before drawing
         // them, so the desk in its own texture and the cat in another could be reordered against each other however
@@ -632,6 +634,17 @@ object ModuleDeskPet : ClientModule("DeskPet", ModuleCategories.RENDER, aliases 
      */
     private const val OFFSET_LIMIT = 4096f
 }
+
+/** Keeps an old saved offset inside the current window after either the window or the pet changes size. */
+internal fun clampDeskPetOrigin(
+    guiWidth: Float,
+    guiHeight: Float,
+    width: Float,
+    height: Float,
+    left: Float,
+    top: Float,
+): Pair<Float, Float> = left.coerceIn(0f, (guiWidth - width).coerceAtLeast(0f)) to
+    top.coerceIn(0f, (guiHeight - height).coerceAtLeast(0f))
 
 /**
  * The camera's rotation as the pet's look input, `-1..1` on each axis.

@@ -86,10 +86,7 @@ object FontManager {
     }
 
     /**
-     * The light face the world lyrics draw with: a thin weight reads as a hologram instead of a signboard.
-     *
-     * A light system face is used when the platform has one; the bundled CJK face stands in elsewhere, so the hologram
-     * never falls back to a face without CJK glyphs.
+     * A medium weight keeps the projected strokes legible against a bright sky without a backing panel.
      */
     val LYRICS_FONT: FontFace
         get() = customLyricsFace ?: lyricsFont ?: COMMON_FONT
@@ -133,10 +130,10 @@ object FontManager {
 
     private suspend fun resolveLyricsFont(): FontFace? {
         val candidates = when (Util.getPlatform()) {
-            WINDOWS -> listOf("Microsoft YaHei UI Light", "PingFang SC Light")
-            OSX -> listOf("PingFang SC Light", "PingFang SC", "Hiragino Sans GB W3")
-            LINUX -> listOf("Noto Sans CJK SC Light", "Source Han Sans SC Light", "Noto Sans CJK SC")
-            else -> listOf("Noto Sans CJK SC Light", "Noto Sans CJK SC")
+            WINDOWS -> listOf("Microsoft YaHei UI", "PingFang SC")
+            OSX -> listOf("PingFang SC Medium", "PingFang SC", "Hiragino Sans GB W3")
+            LINUX -> listOf("Noto Sans CJK SC Medium", "Source Han Sans SC Medium", "Noto Sans CJK SC")
+            else -> listOf("Noto Sans CJK SC Medium", "Noto Sans CJK SC")
         }
         val face = candidates.firstNotNullOfOrNull { name ->
             runCatching { systemFontOrNull(name, DEFAULT_FONT_SIZE * LYRICS_FONT_SCALE) }
@@ -146,7 +143,7 @@ object FontManager {
         // The bundled face is a better hologram than a face without CJK glyphs: no system light weight is needed for
         // the lyrics to render, and the client looks the same on every machine.
         if (face == null) {
-            logger.info("No light CJK face found, the world lyrics use the bundled CJK face")
+            logger.info("World lyrics use the bundled CJK face")
         } else {
             logger.info("World lyrics font: ${face.name}")
         }
@@ -174,7 +171,7 @@ object FontManager {
         get() = glyphManager.primaryFace.renderer
 
     /**
-     * The renderer the world lyrics draw with, in the light face when the platform has one.
+     * The renderer the world lyrics draw with.
      */
     @JvmStatic
     val LYRICS_RENDERER: FontRenderer

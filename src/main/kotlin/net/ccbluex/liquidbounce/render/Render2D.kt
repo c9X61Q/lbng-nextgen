@@ -103,8 +103,13 @@ inline fun ScreenRectangle.ifEmpty(defaultValue: () -> ScreenRectangle): ScreenR
  */
 fun GuiGraphicsExtractor.getBounds(left: Float, top: Float, right: Float, bottom: Float): ScreenRectangle {
     val rect = this.pose().transformMaxBounds(left, top, right, bottom)
-    return this.scissorStack.peek()?.intersection(rect) ?: rect
+    val parent = this.scissorStack.peek() ?: return rect
+    return parent.intersection(rect) ?: ScreenRectangle.empty()
 }
+
+/** A scissor has to stay inside the framebuffer or GuiRenderer rejects the whole frame. */
+internal fun ScreenRectangle.clipToViewport(width: Int, height: Int): ScreenRectangle? =
+    intersection(ScreenRectangle(0, 0, width, height))
 
 /**
  * @see net.minecraft.client.renderer.state.gui.ColoredRectangleRenderState.getBounds

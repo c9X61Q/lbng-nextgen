@@ -12,44 +12,91 @@ package net.ccbluex.liquidbounce.features.hud.target
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TargetOverlayGeometryTest {
 
     @Test
-    fun `name tag has a two to one face and three row layout`() {
-        val layout = TargetOverlayGeometry.nameTag(1f, 640f, 360f)
-
-        assertEquals(120f, layout.width)
-        assertEquals(60f, layout.height)
-        assertEquals(45f, layout.faceSize)
-        assertTrue(layout.faceX < layout.width / 2f)
-        assertTrue(layout.faceX + layout.faceSize < layout.width / 2f)
-        assertEquals(layout.width / 2f + 4f, layout.contentX)
-        assertEquals(20f, layout.rowHeight)
+    fun `the entire local size slider works including both sides of the default`() {
+        val scales = (1..60).map { TargetOverlayGeometry.scaleOf(it / 100f) }
+        assertTrue(scales.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(1f, TargetOverlayGeometry.scaleOf(0.20f))
+        assertEquals(1.5f, scales.last())
     }
 
     @Test
-    fun `name tag fits narrow and short GUI viewports`() {
-        val layout = TargetOverlayGeometry.nameTag(1.6f, 100f, 60f)
-
-        assertTrue(layout.width <= 90f)
-        assertTrue(layout.height <= 30f)
-        assertEquals(2f, layout.width / layout.height)
-        assertEquals(layout.width * 0.375f, layout.faceSize)
+    fun `long titles fit the right half on narrow screens without covering the crosshair`() {
+        for (face in listOf(true, false)) {
+            for (hp in listOf(true, false)) {
+                val card = requireNotNull(TargetOverlayGeometry.card(320, 240, 1.5f, 1000f, face, hp))
+                assertTrue(card.x >= 172f && card.x + card.width <= 316f)
+                assertTrue(card.y >= 132f && card.y + card.height <= 200f)
+                assertTrue(card.textWidth > 50f)
+                assertTrue(card.textX + card.textWidth <= card.x + card.width)
+            }
+        }
     }
 
     @Test
-    fun `target HUD is centered on its projected collision box anchor`() {
-        assertEquals(130f, TargetOverlayGeometry.centeredTop(160f, 60f))
+    fun `a short window still fits the card including its entrance and shadow`() {
+        val card = requireNotNull(TargetOverlayGeometry.card(180, 100, 1.5f, 1000f, true, true))
+        assertTrue(card.scale >= 0.60f)
+        assertTrue(card.x + card.width <= 176f)
+        assertTrue(card.y + card.height + 5.5f * card.scale <= 96f)
     }
 
     @Test
-    fun `the size setting is a fraction of the reference plate`() {
-        // The default draws half of the plate the overlays were designed at: a small tag over the head rather than a
-        // panel, while the top of the slider still reaches the old full size.
-        assertEquals(0.5f, TargetOverlayGeometry.scaleOf(0.20f), 1e-4f)
-        assertEquals(1.5f, TargetOverlayGeometry.scaleOf(0.60f), 1e-4f)
-        assertEquals(0.025f, TargetOverlayGeometry.scaleOf(0.01f), 1e-4f)
+    fun `a viewport with no room for a readable card draws nothing`() {
+        assertNull(TargetOverlayGeometry.card(72, 48, 1.5f, 1000f, true, true))
+    }
+
+    @Test
+    fun `removing details reclaims space instead of leaving empty rows`() {
+        val full = requireNotNull(TargetOverlayGeometry.card(640, 360, 1f, 74f, true, true))
+        val plain = requireNotNull(TargetOverlayGeometry.card(640, 360, 1f, 74f, false, false))
+        assertTrue(plain.height < full.height && plain.width < full.width)
+        assertEquals(plain.textWidth, full.textWidth)
+        assertEquals(plain.x, full.x)
+    }
+
+    @Test
+    fun `name tags stay above the anchor and collision checks include a gap`() {
+        val tag = TargetOverlayGeometry.tag(70f, 40f, 60f, 1f)
+        assertEquals(40f, tag.x)
+        assertTrue(tag.y + tag.height < 40f)
+        assertTrue(tag.overlaps(tag.copy(x = tag.x + tag.width + 1f)))
+        assertTrue(!tag.overlaps(tag.copy(x = tag.x + tag.width + 4f)))
+    }
+
+    @Test
+    fun `only explicit displayed health units qualify`() {
+        assertEquals(14, VisibleTargetOverlay.parseHealth("14 HP"))
+        assertEquals(6, VisibleTargetOverlay.parseHealth("6 生命值"))
+        assertEquals(0, VisibleTargetOverlay.parseHealth("0 ❤"))
+        for (score in listOf("42", "15 Points", "XP: 12", "HP", "12/20 HP", "999999999999 HP")) {
+            assertNull(VisibleTargetOverlay.parseHealth(score))
+        }
+    }
+
+    @Test
+    fun `truncation does not split a combining mark or emoji sequence`() {
+        for (cluster in listOf("e\u0301", "👩‍🚀")) {
+            val label = TargetOverlayGeometry.fit("猫${cluster}Alex", 3f) {
+                it.codePointCount(0, it.length).toFloat()
+            }
+            assertEquals("猫…", label)
+        }
+    }
+
+    @Test
+    fun `ellipsizing a long label keeps surrogate pairs together and needs few measurements`() {
+        var calls = 0
+        val text = TargetOverlayGeometry.fit("猫😀" + "x".repeat(500), 3f) {
+            calls++
+            it.codePointCount(0, it.length).toFloat()
+        }
+        assertEquals("猫😀…", text)
+        assertTrue(calls < 15)
     }
 }

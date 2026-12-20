@@ -80,6 +80,9 @@ sealed class ClientShaders(val type: ShaderType) : ShaderSource {
         val FontMask = "font_mask"("shaders/font_mask.frag")
 
         @JvmField
+        val WorldTextGlow = "world_text_glow"("shaders/world_text_glow.fsh")
+
+        @JvmField
         val PosRelativeToCamera = "pos_relative_to_camera"("shaders/relative_to_camera/position.fsh")
 
         @JvmField

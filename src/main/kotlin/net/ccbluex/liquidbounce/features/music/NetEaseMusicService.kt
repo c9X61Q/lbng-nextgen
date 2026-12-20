@@ -19,6 +19,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
+import java.io.IOException
 
 // The service mirrors one endpoint per operation, so its surface is wide by nature.
 @Suppress("TooManyFunctions")
@@ -40,16 +41,21 @@ class NetEaseMusicService(
     private val client = HttpClient.defaultClient.newBuilder()
         .addNetworkInterceptor { chain ->
             val request = chain.request()
-            val onService = request.url.host == this.baseUrl.host
+            val onService = request.url.host == this.baseUrl.host && request.url.scheme == this.baseUrl.scheme &&
+                request.url.port == this.baseUrl.port
+            val trustedSessionOrigin = onService && this.baseUrl.isHttps
+            if (!onService && request.method != "GET") {
+                throw IOException("The music service redirected a form outside its origin")
+            }
             // The session goes to the service only, but every request has to look like the desktop client: the login
             // endpoints answer `401 ENC` to a plain form post and only accept it with `os=pc` on the request.
             val cookies = buildList {
                 if (onService) add(DESKTOP_CLIENT_COOKIE)
-                cookieProvider()?.takeIf { onService }?.let { add(it) }
+                if (trustedSessionOrigin) cookieProvider()?.let { add(it) }
             }
             val response = chain.proceed(
                 if (cookies.isEmpty()) {
-                    request
+                    if (request.header("Cookie") != null) request.newBuilder().removeHeader("Cookie").build() else request
                 } else {
                     request.newBuilder()
                         .header("Cookie", cookies.joinToString("; "))
@@ -59,10 +65,11 @@ class NetEaseMusicService(
                 },
             )
             // Only a login response carries a session worth keeping; every other response's cookies are noise.
-            response.headers("Set-Cookie")
-                .mapNotNull { header -> header.substringBefore(';').takeIf { it.startsWith("MUSIC_U=") } }
-                .firstOrNull()
-                ?.let { issuedCookie = it }
+            if (trustedSessionOrigin) {
+                response.headers("Set-Cookie")
+                    .firstNotNullOfOrNull { header -> header.substringBefore(';').takeIf { it.startsWith("MUSIC_U=") } }
+                    ?.let { issuedCookie = it }
+            }
             response
         }
         .build()
@@ -106,6 +113,11 @@ class NetEaseMusicService(
             addQueryParameter("n", "1000")
             addQueryParameter("s", "0")
         }))
+
+    override suspend fun coverUrl(trackId: Long): String? =
+        NetEaseResponseParser.cover(get(endpoint("/api/song/detail") {
+            addQueryParameter("ids", "[$trackId]")
+        }), trackId)
 
     override suspend fun lyrics(trackId: Long): LyricTimeline {
         val url = endpoint("/api/song/lyric") {
@@ -199,7 +211,7 @@ class NetEaseMusicService(
         baseUrl.newBuilder().encodedPath(path).apply(builder).build()
 
     /** The cookie the last login call issued, already normalized to `MUSIC_U=…`; `null` when none arrived. */
-    fun issuedCookieValue(): String? = issuedCookie?.takeIf { it.isNotBlank() }
+    override fun issuedCookieValue(): String? = issuedCookie?.takeIf { it.isNotBlank() }
 
     private suspend fun get(url: HttpUrl): String = execute(Request.Builder().url(url).get().build())
 

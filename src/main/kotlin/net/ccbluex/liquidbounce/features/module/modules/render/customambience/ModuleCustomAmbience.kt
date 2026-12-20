@@ -39,7 +39,7 @@ import org.joml.Vector4fc
  */
 object ModuleCustomAmbience : ClientModule("CustomAmbience", ModuleCategories.RENDER, aliases = listOf("FogChanger")) {
 
-    val weather = enumChoice("Weather", WeatherType.SNOWY)
+    val weather = enumChoice("Weather", WeatherType.RAINY)
     private val time = enumChoice("Time", TimeType.NIGHT)
 
     object Precipitation : ToggleableValueGroup(this, "ModifyPrecipitation", true) {

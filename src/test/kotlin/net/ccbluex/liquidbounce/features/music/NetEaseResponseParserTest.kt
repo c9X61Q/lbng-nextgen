@@ -16,6 +16,15 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class NetEaseResponseParserTest {
+    @Test
+    fun `only the requested album artwork on the music CDN is loaded`() {
+        fun url(host: String, id: Long = 42) = NetEaseResponseParser.cover(
+            """{"code":200,"songs":[{"id":$id,"album":{"picUrl":"http://$host/cover.jpg"}}]}""", 42L,
+        )
+        assertEquals("https://p1.music.126.net/cover.jpg?param=400y400", url("p1.music.126.net"))
+        assertEquals(null, url("p1.music.126.net.example.com"))
+        assertEquals(null, url("p1.music.126.net", 43))
+    }
 
     @Test
     fun `search response becomes immutable track metadata`() {
@@ -76,6 +85,26 @@ class NetEaseResponseParserTest {
         val line = timeline.lines.single()
         assertEquals("Hello", line.text)
         assertEquals(null, line.words)
+    }
+
+    @Test
+    fun `null word lyrics and invalid translated lyrics do not hide valid plain lyrics`() {
+        val timeline = NetEaseResponseParser.lyrics(
+            """{"code":200,"lrc":{"lyric":"[00:01.00]雨夜"},"yrc":{"lyric":null},
+                "ytlrc":{"lyric":[]},"tlyric":{"lyric":"[00:01.00]Rainy night"}}""",
+        )
+        assertEquals("雨夜", timeline.lines.single().text)
+        assertEquals("Rainy night", timeline.lines.single().translation)
+    }
+
+    @Test
+    fun `an out of range word timestamp falls back to plain lyrics`() {
+        val timeline = NetEaseResponseParser.lyrics(
+            """{"code":200,"lrc":{"lyric":"[00:01.00]Rain"},"yrc":{"lyric":
+                "[999999999999999999999999,300](999999999999999999999999,300,0)Rain"}}""",
+        )
+        assertEquals("Rain", timeline.lines.single().text)
+        assertEquals(null, timeline.lines.single().words)
     }
 
     @Test

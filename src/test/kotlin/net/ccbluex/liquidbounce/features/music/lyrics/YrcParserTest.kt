@@ -29,6 +29,7 @@ class YrcParserTest {
         assertEquals(2, timeline.lines.size)
         val first = timeline.lines[0]
         assertEquals(24_080, first.timeMillis)
+        assertEquals(5_080, first.durationMillis)
         assertEquals("半夜睡不着觉", first.text)
         val words = first.words ?: error("the line must keep its word timings")
         assertEquals(listOf("半", "夜", "睡", "不", "着", "觉"), words.map { it.text })
