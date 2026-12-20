@@ -7,6 +7,40 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MaceFlightPlanTest {
     @Test
+    void directPearlMeetsTheMovingTargetInsideItsBox() {
+        var box = new net.minecraft.world.phys.AABB(-.3, 3.4, 6.7, .3, 5.2, 7.3);
+        var motion = new Vec3(.16, .04, 0);
+        var inherited = new Vec3(.08, -.2, .04);
+        var path = MaceFlightPlan.directHit(box, motion, inherited, 0);
+        assertNotNull(path);
+        assertTrue(box.move(motion.scale(path.tick())).contains(path.destination()));
+        assertEquals(1.0, path.pearl().length(), 1e-6);
+        assertNull(MaceFlightPlan.directHit(box, new Vec3(0, 0, 2), Vec3.ZERO, 0));
+    }
+
+    @Test
+    void fallingTargetMovesDownDuringThePearlFlight() {
+        var box = new net.minecraft.world.phys.AABB(-.3, 9.3, 6.7, .3, 11.25, 7.3);
+        var shot = MaceFlightPlan.directHit(box, new Vec3(0, -.3, 0), Vec3.ZERO, .08);
+        assertNotNull(shot);
+        assertTrue(shot.destination().y < 8);
+        assertTrue(shot.tick() <= 8);
+    }
+
+    @Test
+    void closeBoostFiresBetweenEightAndFourteenTicksAfterThePearl() {
+        for (double distance : new double[]{.5, 1.5, 2.4, 3.1}) {
+            Vec3 target = new Vec3(0, -1.62, distance);
+            var plan = MaceFlightPlan.quick(target, Vec3.ZERO, 3, Vec3.ZERO, true, true);
+            assertNotNull(plan);
+            var shot = MaceFlightPlan.quickShot(plan.pearl().scale(1.5), target, 3, Vec3.ZERO, null, true);
+            assertNotNull(shot);
+            assertTrue(shot.fireAt() >= 8 && shot.fireAt() <= 14);
+            assertTrue(plan.destination().subtract(target).horizontalDistance() < 2);
+        }
+    }
+
+    @Test
     void fallingWindBurstUsesTheLastAirborneImpactWindow() {
         assertFalse(MaceFlightPlan.clutchWindow(7.504, 1.62, -1.119, -1.175));
         assertTrue(MaceFlightPlan.clutchWindow(5.098, 1.62, -1.230, -1.284));

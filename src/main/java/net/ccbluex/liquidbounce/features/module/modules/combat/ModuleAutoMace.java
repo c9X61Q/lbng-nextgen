@@ -13,6 +13,7 @@ package net.ccbluex.liquidbounce.features.module.modules.combat;
 import net.ccbluex.liquidbounce.config.types.RangedValue;
 import net.ccbluex.liquidbounce.config.types.Value;
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
+import net.ccbluex.liquidbounce.event.events.PacketEvent;
 import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
@@ -30,14 +31,18 @@ import net.ccbluex.liquidbounce.utils.math.BoxExtensionsKt;
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -64,10 +69,18 @@ public final class ModuleAutoMace extends ClientModule {
     private final Value<Boolean> inventory = bool("Inventory", true);
     public final Value<Boolean> playersOnly = bool("PlayersOnly", true);
     public final Value<Boolean> spearChase = bool("SpearChase", false);
+    public final Value<Boolean> elytraChase = bool("ElytraChase", false);
+    public final Value<Boolean> airPearlStrike = bool("AirPearlStrike", false);
     public final Value<Boolean> pearlBoost = bool("PearlBoost", false);
     public final Value<Boolean> highAltitude = bool("HighAltitude", false);
 
-    private enum Phase { READY, AIM, HOP, APPROACH, LAUNCH, BOOST, WIND_FOLLOW, TELEPORT, AIR_PEARL, TRACK, SHIELD_SMASH, HIT, LAND, RECOVER }
+    private enum Phase { READY, AIM, HOP, APPROACH, LAUNCH, BOOST, WIND_FOLLOW, TELEPORT, AIR_PEARL, STRIKE_PEARL, TRACK, GLIDE, SHIELD_SMASH, HIT, LAND, RECOVER }
+    private boolean closeBoost;
+    private int arrivalTick = -1;
+    private static final int CHEST_SLOT = InventoryMenu.ARMOR_SLOT_START + 1;
+    private int chestSource = -1;
+    private ItemStack savedChest = ItemStack.EMPTY;
+    private boolean glideUsed;
     private boolean rebound;
     private boolean burstHit;
     private boolean airChargeThrown;
@@ -109,6 +122,13 @@ public final class ModuleAutoMace extends ClientModule {
         on(RotationUpdateEvent.class, e -> tick());
         on(MovementInputEvent.class, this::move);
         on(WorldChangeEvent.class, e -> reset(null));
+        on(PacketEvent.class, event -> {
+            if (event.getPacket() instanceof ClientboundPlayerPositionPacket && !event.isCancelled()) {
+                getMc().execute(() -> {
+                    if (phase == Phase.STRIKE_PEARL && arrivalTick < 0) arrivalTick = ticks;
+                });
+            }
+        });
     }
 
     private void enter(Phase next) {
@@ -119,7 +139,7 @@ public final class ModuleAutoMace extends ClientModule {
     private void tick() {
         LocalPlayer p = getMc().player;
         if (p == null || getMc().gameMode == null || !p.isAlive() || p.isSpectator() || p.isPassenger()
-            || p.getAbilities().flying || p.isFallFlying() || p.isInWater() || p.isInLava()
+            || p.getAbilities().flying || p.isFallFlying() && phase != Phase.GLIDE || p.isInWater() || p.isInLava()
             || p.containerMenu != p.inventoryMenu || getMc().gui.screen() != null || p.isUsingItem()
             || heldSlot >= 0 && p.getInventory().getSelectedSlot() != (chargeSlot >= 0 ? chargeSlot : heldSlot)
             || chargeSlot >= 0 && phase != Phase.SHIELD_SMASH && !p.getMainHandItem().isEmpty() && !fastItem(p.getMainHandItem())) {
@@ -127,6 +147,15 @@ public final class ModuleAutoMace extends ClientModule {
             return;
         }
         ticks++;
+        if (phase == Phase.STRIKE_PEARL) {
+            finishPearlStrike(p);
+            return;
+        }
+        if (phase == Phase.GLIDE) {
+            if (continueGlide(p)) return;
+            restoreChest(p);
+            enter(Phase.TRACK);
+        }
         if (phase == Phase.SHIELD_SMASH) {
             // The axe already swung. Only the original target gets one follow-up, even if it lowered the shield.
             if (shieldSmash.get() && valid(target) && p.getMainHandItem().is(Items.MACE)
@@ -140,7 +169,14 @@ public final class ModuleAutoMace extends ClientModule {
             return;
         }
         if (phase == Phase.READY) {
-            boolean chase = spear(p) >= 0;
+            if (airPearlStrike.get() && availablePearl(p) >= 0 && mace(p) >= 0) {
+                double radius = targetRange.get();
+                LivingEntity above = p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(radius),
+                    e -> valid(e) && elevated(p, e) && p.hasLineOfSight(e))
+                    .stream().min(Comparator.comparingDouble(p::distanceToSqr)).orElse(null);
+                if (above != null && throwAtTarget(p, above)) return;
+            }
+            boolean chase = spear(p) >= 0 || wings(p) >= 0;
             boolean pair = pearl(p) >= 0;
             if (p.onGround()) {
                 if (charge(p) < 0 || !p.level().noCollision(p, p.getBoundingBox().expandTowards(0, 4, 0))) return;
@@ -164,7 +200,8 @@ public final class ModuleAutoMace extends ClientModule {
             int weapon = weapon(p);
             int charge = charge(p);
             int pearl = pearl(p);
-            boolean extended = spear(p) >= 0 || pearl >= 0;
+            boolean glider = wings(p) >= 0;
+            boolean extended = spear(p) >= 0 || pearl >= 0 || glider;
             if (!p.onGround() || ticks > 6 || !valid(target) || !p.hasLineOfSight(target)
                 || !inRange(p, target, extended ? Math.max(range.get(), targetRange.get()) : range.get(), false)
                 || charge < 0 || weapon < 0 || mace(p) < 0) {
@@ -178,7 +215,8 @@ public final class ModuleAutoMace extends ClientModule {
             boolean closing = autoMove.get() && gap < 7 && target.position().subtract(p.position())
                 .subtract(movement(p).scale(14)).horizontalDistance() <= p.entityInteractionRange();
             highFlight = pearl >= 0 && highAltitude.get();
-            if (!highFlight && (inRange(p, target, range.get(), false) || closing || spear(p) >= 0 && gap <= 8)) {
+            closeBoost = !highFlight && pearl >= 0 && inRange(p, target, p.entityInteractionRange(), false);
+            if (!highFlight && !closeBoost && (glider || inRange(p, target, range.get(), false) || closing || spear(p) >= 0 && gap <= 8)) {
                 pearl = -1;
             }
             boolean canBoost = pearl >= 0 && chargeCount(p) >= 2
@@ -188,6 +226,9 @@ public final class ModuleAutoMace extends ClientModule {
                 if (startPearl(p, pearl)) {
                     equip(p, weapon);
                     return;
+                } else if (closeBoost) {
+                    closeBoost = false;
+                    canBoost = false;
                 } else if (!highFlight && gap > 40 && canJumpAgain(p)) {
                     // A late release during a normal jump extends a low arc
                     // beyond the standing throw's range without a wind launch.
@@ -197,8 +238,12 @@ public final class ModuleAutoMace extends ClientModule {
                 }
             }
             boostPending = canBoost;
-            if (!closing && !boostPending && spear(p) < 0 && !inRange(p, target, range.get(), false)) {
+            if (!closing && !boostPending && !glider && spear(p) < 0 && !inRange(p, target, range.get(), false)) {
                 reset(p);
+                return;
+            }
+            // Build forward momentum before the vertical launch. An upward glide alone turns slowly.
+            if (glider && !boostPending && autoMove.get() && gap > 6 && ticks < 3 && movement(p).horizontalDistance() < .15) {
                 return;
             }
             Rotation down = new Rotation(p.getYRot(), 90).normalize();
@@ -269,6 +314,7 @@ public final class ModuleAutoMace extends ClientModule {
                 peakY = p.getY();
                 chaseAtApex = true;
                 rebound = burstHit && chain.get();
+                glideUsed = false;
                 if (rebound) selectNextTarget(p);
                 enter(rebound && target != null ? Phase.TRACK : Phase.RECOVER);
             } else if (phase == Phase.HIT && ticks >= 3) {
@@ -290,6 +336,8 @@ public final class ModuleAutoMace extends ClientModule {
                 enter(Phase.RECOVER);
             } else {
                 double reach = p.entityInteractionRange();
+                if (airPearlStrike.get() && elevated(p, target) && throwAtTarget(p, target)) return;
+                if (startGlide(p, reach)) return;
                 aimForStrike(p, reach);
                 // A rebound can leave the previous descent in the client's fallDistance.
                 double fall = Math.min(p.fallDistance, peakY - p.getY());
@@ -393,7 +441,7 @@ public final class ModuleAutoMace extends ClientModule {
         releaseHand(p);
         double radius = targetRange.get();
         boolean hasPearl = pearl(p) >= 0 && charge(p) >= 0;
-        double pursuit = hasPearl ? radius : Math.min(radius, spear(p) >= 0 ? 18 : 8);
+        double pursuit = hasPearl || wings(p) >= 0 ? radius : Math.min(radius, spear(p) >= 0 ? 18 : 8);
         LivingEntity previous = target;
         target = p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(pursuit, 50, pursuit),
             e -> e != previous && valid(e) && inRange(p, e, pursuit, true) && p.hasLineOfSight(e))
@@ -509,9 +557,72 @@ public final class ModuleAutoMace extends ClientModule {
     }
 
     private int pearl(LocalPlayer p) {
-        if ((!pearlBoost.get() && !highAltitude.get()) || p.getHealth() + p.getAbsorptionAmount() <= 5
+        return pearlBoost.get() || highAltitude.get() ? availablePearl(p) : -1;
+    }
+
+    private int availablePearl(LocalPlayer p) {
+        if (p.getHealth() + p.getAbsorptionAmount() <= 5
             || p.getCooldowns().isOnCooldown(Items.ENDER_PEARL.getDefaultInstance())) return -1;
         return p.getOffhandItem().is(Items.ENDER_PEARL) ? 40 : find(p, s -> s.is(Items.ENDER_PEARL));
+    }
+
+    private boolean elevated(LocalPlayer p, LivingEntity e) {
+        return !e.onGround() && e.getY() > p.getY() && p.distanceToSqr(e) <= targetRange.get() * targetRange.get();
+    }
+
+    private boolean throwAtTarget(LocalPlayer p, LivingEntity enemy) {
+        int slot = availablePearl(p);
+        if (slot < 0 || !p.hasLineOfSight(enemy)) return false;
+        Vec3 eye = p.getEyePosition();
+        Vec3 inherited = movement(p);
+        // The rendered box can still be interpolating toward the last reported position.
+        Vec3 reported = enemy.isInterpolating() ? enemy.getPositionCodec().getBase() : enemy.position();
+        Vec3 delta = enemy.position().subtract(enemy.oldPosition());
+        boolean ballistic = !enemy.isNoGravity() && !enemy.isFallFlying() && !enemy.isInLiquid()
+            && !enemy.isPassenger() && !(enemy instanceof Player player && player.getAbilities().flying);
+        Vec3 velocity = ballistic ? enemy.getDeltaMovement() : delta;
+        if (velocity.lengthSqr() < 1e-6) velocity = delta;
+        var box = enemy.getBoundingBox().move(reported.subtract(enemy.position()).subtract(eye));
+        double gravity = ballistic ? enemy.getGravity() : 0;
+        // The target takes a movement step between its reported state and the first pearl step.
+        if (gravity > 0) {
+            box = box.move(velocity);
+            velocity = MaceFlightPlan.airMotion(velocity, gravity);
+        }
+        var plan = MaceFlightPlan.directHit(box, velocity, inherited, gravity);
+        if (plan == null || !launchPearl(p, slot, plan, inherited, Phase.STRIKE_PEARL)) return false;
+        target = enemy;
+        arrivalTick = -1;
+        releaseHand(p);
+        int fast = autoSwap.get() ? fastHotbar(p) : -1;
+        if (fast < 0 && autoSwap.get()) fast = find(p, ModuleAutoMace::fastItem);
+        if (heldSlot < 0) equip(p, fast >= 0 ? fast : mace(p));
+        else if (fast >= 0 && fast < 9) {
+            chargeSlot = fast;
+            select(p, fast);
+        }
+        return true;
+    }
+
+    private void finishPearlStrike(LocalPlayer p) {
+        if (!airPearlStrike.get() || !valid(target) || ticks > flight.tick() + 10
+            || arrivalTick >= 0 && ticks - arrivalTick > 4) {
+            reset(p);
+            return;
+        }
+        if (arrivalTick < 0) return;
+        if (!inRange(p, target, p.entityInteractionRange(), false)) {
+            reset(p);
+            return;
+        }
+        // A direct pearl resets fall distance. Swing once after arrival without waiting for a smash.
+        peakY = p.getY();
+        windImpactY = Double.POSITIVE_INFINITY;
+        aimForStrike(p, p.entityInteractionRange());
+        if (canStrike(p, p.entityInteractionRange())) {
+            int slot = autoSwap.get() ? prepareMace(p, 0) : heldSlot;
+            if (!attackMace(p, slot)) reset(p);
+        }
     }
 
     private Vec3 movement(LocalPlayer p) {
@@ -609,7 +720,7 @@ public final class ModuleAutoMace extends ClientModule {
             plan = switch (phase) {
                 case HOP -> MaceFlightPlan.quick(offset, inherited, 8, new Vec3(0, launchY - p.getY(), 0), true);
                 case BOOST -> MaceFlightPlan.choose(offset, inherited, next, false);
-                default -> MaceFlightPlan.quick(offset, inherited, 3, Vec3.ZERO, canJumpAgain(p));
+                default -> MaceFlightPlan.quick(offset, inherited, 3, Vec3.ZERO, canJumpAgain(p), closeBoost);
             };
         }
         if (plan == null) return false;
@@ -731,9 +842,9 @@ public final class ModuleAutoMace extends ClientModule {
                     && (observedPearl != null || elapsed >= 5)) {
                     Vec3 offset = target.position().subtract(pearlEye);
                     if (!canJumpAgain(p)) {
-                        followJump = MaceFlightPlan.quickShot(pearlVelocity, offset, elapsed, origin, movement(p));
+                        followJump = MaceFlightPlan.quickShot(pearlVelocity, offset, elapsed, origin, movement(p), closeBoost);
                     } else if (followJump == null) {
-                        followJump = MaceFlightPlan.quickShot(pearlVelocity, offset, elapsed, origin);
+                        followJump = MaceFlightPlan.quickShot(pearlVelocity, offset, elapsed, origin, null, closeBoost);
                     }
                 }
                 if (followJump != null) {
@@ -787,6 +898,93 @@ public final class ModuleAutoMace extends ClientModule {
             enter(Phase.RECOVER);
             return false;
         }
+        return true;
+    }
+
+    private static boolean usableWings(ItemStack stack) {
+        return stack.is(Items.ELYTRA) && LivingEntity.canGlideUsing(stack, EquipmentSlot.CHEST);
+    }
+
+    private int wings(LocalPlayer p) {
+        if (!elytraChase.get() || !p.inventoryMenu.getCarried().isEmpty()
+            || !p.inventoryMenu.getSlot(CHEST_SLOT).mayPickup(p)) return -1;
+        if (usableWings(p.getItemBySlot(EquipmentSlot.CHEST))) {
+            // Already wearing wings. Reserve a chestplate or an empty slot to take them off.
+            int armor = find(p, s -> !s.isEmpty() && !s.is(Items.ELYTRA)
+                && p.getEquipmentSlotForItem(s) == EquipmentSlot.CHEST);
+            return armor >= 0 ? armor : find(p, ItemStack::isEmpty);
+        }
+        return find(p, ModuleAutoMace::usableWings);
+    }
+
+    private void swapChest(LocalPlayer p, int source) {
+        if (source < 9) {
+            swap(p, CHEST_SLOT, source);
+            return;
+        }
+        // Main inventory and menu indices agree for slots 9..35.
+        boolean empty = p.getInventory().getItem(source).isEmpty();
+        if (!empty) pickup(p, source);
+        pickup(p, CHEST_SLOT);
+        if (!p.inventoryMenu.getCarried().isEmpty()) pickup(p, source);
+    }
+
+    private void pickup(LocalPlayer p, int slot) {
+        getMc().gameMode.handleContainerInput(p.inventoryMenu.containerId, slot, 0, ContainerInput.PICKUP, p);
+    }
+
+    private void restoreChest(LocalPlayer p) {
+        if (chestSource < 0) return;
+        if (p != null && getMc().gameMode != null && p.containerMenu == p.inventoryMenu
+            && p.inventoryMenu.getCarried().isEmpty() && p.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)
+            && ItemStack.isSameItemSameComponents(savedChest, p.getInventory().getItem(chestSource))) {
+            swapChest(p, chestSource);
+            if (!p.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && p.isFallFlying()) p.stopFallFlying();
+        }
+        chestSource = -1;
+        savedChest = ItemStack.EMPTY;
+    }
+
+    private void steerGlide(LocalPlayer p) {
+        float yaw = Rotation.lookingAt(target.position(), p.position()).yaw();
+        aim(p, new Rotation(yaw, -45f));
+    }
+
+    private boolean startGlide(LocalPlayer p, double reach) {
+        if (!elytraChase.get() || glideUsed || protectedFall || p.onGround() || p.getDeltaMovement().y > 0
+            || p.getY() - target.getY() < 2.5 || !p.hasLineOfSight(target)) return false;
+        Vec3 offset = target.position().subtract(p.position());
+        if (offset.horizontalDistance() <= reach || offset.subtract(p.getDeltaMovement().scale(5)).horizontalDistance() <= reach)
+            return false;
+        int source = wings(p);
+        if (source < 0) return false;
+        glideUsed = true;
+        releaseHand(p);
+        boolean wearing = usableWings(p.getItemBySlot(EquipmentSlot.CHEST));
+        chestSource = source;
+        savedChest = (wearing ? p.getInventory().getItem(source) : p.getItemBySlot(EquipmentSlot.CHEST)).copy();
+        if (!wearing) swapChest(p, source);
+        if (!usableWings(p.getItemBySlot(EquipmentSlot.CHEST)) || !p.tryToStartFallFlying()) {
+            restoreChest(p);
+            return false;
+        }
+        p.connection.send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+        enter(Phase.GLIDE);
+        steerGlide(p);
+        return true;
+    }
+
+    private boolean continueGlide(LocalPlayer p) {
+        if (!elytraChase.get() || !valid(target) || !p.isFallFlying() || p.onGround() || p.horizontalCollision
+            || !usableWings(p.getItemBySlot(EquipmentSlot.CHEST)) || !p.hasLineOfSight(target) || ticks >= 100) return false;
+        peakY = Math.max(peakY, p.getY());
+        Vec3 offset = target.position().subtract(p.position());
+        double gap = offset.horizontalDistance();
+        // Leave room for the post-glide fall and carry the remaining momentum into the strike.
+        if (gap > targetRange.get() || gap <= p.entityInteractionRange()
+            || offset.subtract(p.getDeltaMovement().scale(5)).horizontalDistance() <= p.entityInteractionRange()
+            || offset.y > -3 && p.getDeltaMovement().y <= 0) return false;
+        steerGlide(p);
         return true;
     }
 
@@ -879,8 +1077,10 @@ public final class ModuleAutoMace extends ClientModule {
             if (p.onGround()) event.setJump(true);
             jumpAt = -1;
         }
-        if (!autoMove.get() || phase != Phase.TRACK || event.getDirectionalInput().isMoving()
+        if (!autoMove.get() || event.getDirectionalInput().isMoving()
             || !valid(target) || event.getSneak()) return;
+        if (phase != Phase.TRACK && !((phase == Phase.AIM || phase == Phase.LAUNCH)
+            && !boostPending && wings(p) >= 0 && target.position().subtract(p.position()).horizontalDistance() > 6)) return;
         // Avoid adding lateral drift to the two throws. Manual input always wins.
         if (rebound && chain.get() && p.getDeltaMovement().y > 0
             && wantsAirPearl(p, target.position().subtract(p.position()).horizontalDistance())) return;
@@ -1009,6 +1209,8 @@ public final class ModuleAutoMace extends ClientModule {
     }
 
     private void reset(LocalPlayer p) {
+        restoreChest(p);
+        glideUsed = false;
         if (p != null && getMc().gameMode != null) releaseHand(p);
         if (p != null && getMc().gameMode != null && p.containerMenu == p.inventoryMenu) {
             if (axeSource >= 0 && (p.getInventory().getItem(axeHotbar).is(ItemTags.AXES)
@@ -1028,6 +1230,8 @@ public final class ModuleAutoMace extends ClientModule {
         target = null;
         flight = null;
         directPearl = false;
+        closeBoost = false;
+        arrivalTick = -1;
         highFlight = false;
         boostThrowAt = -1;
         windLaunchTick = -1;
