@@ -118,7 +118,7 @@ public final class ModuleAutoMace extends ClientModule {
             || p.getAbilities().flying || p.isFallFlying() || p.isInWater() || p.isInLava()
             || p.containerMenu != p.inventoryMenu || getMc().gui.screen() != null || p.isUsingItem()
             || heldSlot >= 0 && p.getInventory().getSelectedSlot() != (chargeSlot >= 0 ? chargeSlot : heldSlot)
-            || chargeSlot >= 0 && !p.getMainHandItem().isEmpty() && !fastBlock(p.getMainHandItem())) {
+            || chargeSlot >= 0 && !p.getMainHandItem().isEmpty() && !fastItem(p.getMainHandItem())) {
             reset(p);
             return;
         }
@@ -346,27 +346,30 @@ public final class ModuleAutoMace extends ClientModule {
         if (!autoSwap.get()) return mace(p);
         int sword = find(p, s -> s.is(ItemTags.SWORDS));
         if (sword >= 0) return sword;
-        int empty = fastHotbar(p);
-        if (empty >= 0) return empty;
-        int block = find(p, ModuleAutoMace::fastBlock);
-        if (block >= 0) return block;
+        int fast = fastHotbar(p);
+        if (fast >= 0) return fast;
+        int item = find(p, ModuleAutoMace::fastItem);
+        if (item >= 0) return item;
         int spare = find(p, ItemStack::isEmpty);
         return spare >= 0 ? spare : mace(p);
     }
 
-    private static boolean fastBlock(ItemStack item) {
-        return item.getItem() instanceof BlockItem
+    private static boolean fastItem(ItemStack item) {
+        return (item.getItem() instanceof BlockItem || item.has(DataComponents.FOOD))
             && ItemExtensionsKt.getAttackSpeed(item) >= ItemExtensionsKt.getAttackSpeed(ItemStack.EMPTY);
     }
 
     private int fastHotbar(LocalPlayer p) {
         int block = -1;
+        int food = -1;
         for (int i = 0; i < 9; i++) {
             ItemStack stack = p.getInventory().getItem(i);
             if (stack.isEmpty()) return i;
-            if (block < 0 && fastBlock(stack)) block = i;
+            if (block >= 0 || !fastItem(stack)) continue;
+            if (stack.getItem() instanceof BlockItem) block = i;
+            else if (food < 0) food = i;
         }
-        return block;
+        return block >= 0 ? block : food;
     }
 
     private void prepareSmashHand(LocalPlayer p, double reach, float swordCharge) {
@@ -402,9 +405,11 @@ public final class ModuleAutoMace extends ClientModule {
             swap(p, borrowed, heldSlot);
         }
         // Starting mid-fall, selecting a fresh sword for even one tick would discard
-        // an already charged empty hand. Decide before sending the first slot change.
+        // an already charged hand. Decide before sending the first slot change.
         if (!p.onGround() && weapon != original && autoSwap.get()) {
-            if (p.getInventory().getItem(original).isEmpty()) chargeSlot = original;
+            if (p.getInventory().getItem(original).isEmpty() || fastHotbar(p) == original) {
+                chargeSlot = original;
+            }
             prepareSmashHand(p, p.entityInteractionRange(), 0);
         }
         if (chargeSlot < 0) select(p, heldSlot);
