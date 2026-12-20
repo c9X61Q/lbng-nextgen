@@ -690,6 +690,7 @@
   "liquidbounce.module.autoMace.targetRange.description": "Search and chase range for spear and pearl approaches, up to 50 blocks. Melee reach stays unchanged.",
   "liquidbounce.module.autoMace.autoMove.description": "Approach the target in the air unless you press a movement key.",
   "liquidbounce.module.autoMace.autoSwap.description": "Charge with a sword and switch to the mace at impact. If there is no sword or too little time, prefer an empty slot, then a block, then food. Disable to hold the mace directly.",
+  "liquidbounce.module.autoMace.shieldSmash.description": "Against a raised shield, charge with an empty hand, food or a block, then switch to an axe to attack. Tap once with the mace on the next tick. Attack normally if no axe is available.",
   "liquidbounce.module.autoMace.windBurstChain.description": "After a Wind Burst rebound, prefer another reachable target or keep attacking the current one. Enable Spear Chase or a pearl mode to close gaps in midair.",
   "liquidbounce.module.autoMace.windChargeClutch.description": "Use a wind charge only if the landing could hurt. After a wind launch, only the drop below the impact height counts.",
   "liquidbounce.module.maceKill.description": "Instant kill when using the Mace",
