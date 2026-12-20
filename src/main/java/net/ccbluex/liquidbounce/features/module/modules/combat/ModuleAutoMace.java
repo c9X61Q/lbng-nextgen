@@ -26,6 +26,7 @@ import net.ccbluex.liquidbounce.utils.entity.InteractionUtilsKt;
 import net.ccbluex.liquidbounce.utils.item.EnchantmentUtilsKt;
 import net.ccbluex.liquidbounce.utils.item.ItemExtensionsKt;
 import net.ccbluex.liquidbounce.utils.kotlin.Priority;
+import net.ccbluex.liquidbounce.utils.math.BoxExtensionsKt;
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
@@ -57,6 +58,7 @@ public final class ModuleAutoMace extends ClientModule {
     private final Value<Boolean> autoMove = bool("AutoMove", true);
     private final Value<Boolean> silent = bool("SilentRotation", true);
     private final Value<Boolean> autoSwap = bool("AutoSwap", true);
+    public final Value<Boolean> shieldSmash = bool("ShieldSmash", false);
     private final Value<Boolean> chain = bool("WindBurstChain", true);
     private final Value<Boolean> clutch = bool("WindChargeClutch", true);
     private final Value<Boolean> inventory = bool("Inventory", true);
@@ -65,7 +67,7 @@ public final class ModuleAutoMace extends ClientModule {
     public final Value<Boolean> pearlBoost = bool("PearlBoost", false);
     public final Value<Boolean> highAltitude = bool("HighAltitude", false);
 
-    private enum Phase { READY, AIM, HOP, APPROACH, LAUNCH, BOOST, WIND_FOLLOW, TELEPORT, AIR_PEARL, TRACK, HIT, LAND, RECOVER }
+    private enum Phase { READY, AIM, HOP, APPROACH, LAUNCH, BOOST, WIND_FOLLOW, TELEPORT, AIR_PEARL, TRACK, SHIELD_SMASH, HIT, LAND, RECOVER }
     private boolean rebound;
     private boolean burstHit;
     private boolean airChargeThrown;
@@ -95,6 +97,8 @@ public final class ModuleAutoMace extends ClientModule {
     private int borrowed = -1;
     private int maceSource = -1;
     private int maceHotbar = -1;
+    private int axeSource = -1;
+    private int axeHotbar = -1;
     private double peakY;
     private int jumpAt = -1;
     private boolean protectedFall;
@@ -118,11 +122,23 @@ public final class ModuleAutoMace extends ClientModule {
             || p.getAbilities().flying || p.isFallFlying() || p.isInWater() || p.isInLava()
             || p.containerMenu != p.inventoryMenu || getMc().gui.screen() != null || p.isUsingItem()
             || heldSlot >= 0 && p.getInventory().getSelectedSlot() != (chargeSlot >= 0 ? chargeSlot : heldSlot)
-            || chargeSlot >= 0 && !p.getMainHandItem().isEmpty() && !fastItem(p.getMainHandItem())) {
+            || chargeSlot >= 0 && phase != Phase.SHIELD_SMASH && !p.getMainHandItem().isEmpty() && !fastItem(p.getMainHandItem())) {
             reset(p);
             return;
         }
         ticks++;
+        if (phase == Phase.SHIELD_SMASH) {
+            // The axe already swung. Only the original target gets one follow-up, even if it lowered the shield.
+            if (shieldSmash.get() && valid(target) && p.getMainHandItem().is(Items.MACE)
+                && canStrike(p, p.entityInteractionRange())) {
+                if (attackMace(p, chargeSlot)) return;
+            }
+            releaseHand(p);
+            enter(Phase.RECOVER);
+            if (p.onGround()) reset(p);
+            else protect(p);
+            return;
+        }
         if (phase == Phase.READY) {
             boolean chase = spear(p) >= 0;
             boolean pair = pearl(p) >= 0;
@@ -273,32 +289,32 @@ public final class ModuleAutoMace extends ClientModule {
                 releaseHand(p);
                 enter(Phase.RECOVER);
             } else {
-                Vec3 eye = p.getEyePosition();
-                aim(p, Rotation.lookingAt(target.getBoundingBox().getCenter(), eye));
                 double reach = p.entityInteractionRange();
+                aimForStrike(p, reach);
                 // A rebound can leave the previous descent in the client's fallDistance.
                 double fall = Math.min(p.fallDistance, peakY - p.getY());
                 if (chaseAtApex && p.getDeltaMovement().y <= .12) chaseAtApex = false;
-                boolean canHit = p.getDeltaMovement().y < 0 && fall > 1.5 && p.hasLineOfSight(target)
-                    && target.getBoundingBox().distanceToSqr(eye) < reach*reach;
+                boolean canHit = p.getDeltaMovement().y < 0 && fall > 1.5 && canStrike(p, reach);
                 if (!canHit) {
                     if (rebound && chain.get() && tryAirPearl(p, reach)) return;
                     if (!canStillSmash(p, reach)) protect(p);
                     if (protectedFall || tryLunge(p, reach)) return;
                 }
                 int slot = autoSwap.get() ? prepareMace(p, fall) : heldSlot;
-                prepareSmashHand(p, reach, p.getAttackStrengthScale(.5f));
-                if (canHit) {
-                    healthBeforeHit = target.getHealth() + target.getAbsorptionAmount();
-                    boolean burst = slot >= 0 && EnchantmentUtilsKt.getEnchantment(
-                        p.getInventory().getItem(slot), Enchantments.WIND_BURST) > 0;
-                    if (slot >= 0 && p.getInventory().getItem(slot).is(Items.MACE) && withItem(p, slot, () ->
-                        CombatExtensionsKt.attackEntity(target, SwingMode.DO_NOT_HIDE))) {
-                        releaseHand(p);
-                        burstHit = burst;
-                        enter(Phase.HIT);
+                int axe = shieldSmash.get() && target.isBlocking() && target.getUseItem().is(Items.SHIELD)
+                    && slot >= 0 && p.getInventory().getItem(slot).is(Items.MACE) ? prepareAxe(p, slot) : -1;
+                if (axe >= 0) {
+                    if (canHit) {
+                        breakShield(p, axe, slot);
                         return;
                     }
+                    if (chargeSlot < 0) {
+                        chargeSlot = fastHotbar(p, true);
+                        if (chargeSlot >= 0) select(p, chargeSlot);
+                    }
+                } else {
+                    prepareSmashHand(p, reach, p.getAttackStrengthScale(.5f));
+                    if (canHit && attackMace(p, slot)) return;
                 }
                 if (p.getDeltaMovement().y < 0 && p.getY() < target.getY() + 1.5 && !p.hasLineOfSight(target)) {
                     enter(Phase.RECOVER);
@@ -308,6 +324,69 @@ public final class ModuleAutoMace extends ClientModule {
         if (phase == Phase.RECOVER) {
             protect(p);
         }
+    }
+
+    private void aimForStrike(LocalPlayer p, double reach) {
+        // RotationUpdateEvent runs before movement. Aim from the next eye position on descent.
+        Vec3 eye = p.getEyePosition();
+        if (p.getDeltaMovement().y < 0) eye = eye.add(p.getDeltaMovement());
+        var box = target.getBoundingBox();
+        Vec3 point = box.getCenter();
+        if (eye.distanceToSqr(point) > reach * reach) {
+            // Aim inside the near face when the centre is still out of reach.
+            Vec3 near = BoxExtensionsKt.getNearestPoint(box, eye);
+            double clearance = reach - eye.distanceTo(near);
+            point = near.lerp(point, Math.clamp(clearance / near.distanceTo(point), .05, 1.0));
+        }
+        aim(p, Rotation.lookingAt(point, eye));
+    }
+
+    private boolean canStrike(LocalPlayer p, double reach) {
+        // A requested rotation hasn't taken effect yet. Validate the current ray for each swing.
+        Vec3 eye = p.getEyePosition();
+        var box = target.getBoundingBox();
+        if (box.contains(eye)) return true;
+        if (box.distanceToSqr(eye) > reach * reach) return false;
+        Rotation look = RotationManager.INSTANCE.getActualServerRotation();
+        Vec3 end = eye.add(Vec3.directionFromRotation(look.pitch(), look.yaw()).scale(reach));
+        Vec3 hit = box.clip(eye, end).orElse(null);
+        return hit != null && p.level().clip(new ClipContext(eye, hit, ClipContext.Block.COLLIDER,
+            ClipContext.Fluid.NONE, p)).getType() == HitResult.Type.MISS;
+    }
+
+    private void breakShield(LocalPlayer p, int axe, int mace) {
+        // Go directly from axe to mace. Never reselect the charging item between the attacks.
+        select(p, axe);
+        chargeSlot = -1;
+        if (!CombatExtensionsKt.attackEntity(target, SwingMode.DO_NOT_HIDE)) {
+            select(p, heldSlot);
+            enter(Phase.RECOVER);
+            return;
+        }
+        if (mace >= 9) {
+            // prepareMace found no spare slot. Borrow a non-primary slot until normal restoration.
+            maceSource = mace;
+            maceHotbar = (heldSlot + 1) % 9;
+            if (maceHotbar == axeHotbar) maceHotbar = (maceHotbar + 1) % 9;
+            swap(p, maceSource, maceHotbar);
+            mace = maceHotbar;
+        }
+        chargeSlot = mace;
+        select(p, mace);
+        enter(Phase.SHIELD_SMASH);
+    }
+
+    private boolean attackMace(LocalPlayer p, int slot) {
+        if (slot < 0 || !p.getInventory().getItem(slot).is(Items.MACE)) return false;
+        healthBeforeHit = target.getHealth() + target.getAbsorptionAmount();
+        boolean burst = EnchantmentUtilsKt.getEnchantment(p.getInventory().getItem(slot), Enchantments.WIND_BURST) > 0;
+        BooleanSupplier swing = () -> CombatExtensionsKt.attackEntity(target, SwingMode.DO_NOT_HIDE);
+        boolean attacked = phase == Phase.SHIELD_SMASH ? swing.getAsBoolean() : withItem(p, slot, swing);
+        if (!attacked) return false;
+        releaseHand(p);
+        burstHit = burst;
+        enter(Phase.HIT);
+        return true;
     }
 
     private void selectNextTarget(LocalPlayer p) {
@@ -360,15 +439,20 @@ public final class ModuleAutoMace extends ClientModule {
     }
 
     private int fastHotbar(LocalPlayer p) {
+        return fastHotbar(p, false);
+    }
+
+    private int fastHotbar(LocalPlayer p, boolean preferFood) {
         int block = -1;
         int food = -1;
         for (int i = 0; i < 9; i++) {
             ItemStack stack = p.getInventory().getItem(i);
             if (stack.isEmpty()) return i;
-            if (block >= 0 || !fastItem(stack)) continue;
-            if (stack.getItem() instanceof BlockItem) block = i;
-            else if (food < 0) food = i;
+            if ((preferFood ? food : block) >= 0 || !fastItem(stack)) continue;
+            if (stack.has(DataComponents.FOOD) && food < 0) food = i;
+            if (stack.getItem() instanceof BlockItem && block < 0) block = i;
         }
+        if (preferFood && food >= 0) return food;
         return block >= 0 ? block : food;
     }
 
@@ -857,6 +941,25 @@ public final class ModuleAutoMace extends ClientModule {
         return best;
     }
 
+    // Borrow an axe ahead of impact. Swapping it back on the attack tick can race durability updates.
+    private int prepareAxe(LocalPlayer p, int mace) {
+        int axe = find(p, stack -> stack.is(ItemTags.AXES));
+        if (axe < 9) return axe;
+        if (axeSource >= 0) return -1;
+        int fast = fastHotbar(p, true);
+        int spare = -1;
+        for (int i = 8; i >= 0; i--) {
+            if (i == heldSlot || i == chargeSlot || i == mace || i == maceHotbar || i == fast) continue;
+            spare = i;
+            if (p.getInventory().getItem(i).isEmpty()) break;
+        }
+        if (spare < 0) return -1;
+        swap(p, axe, spare);
+        axeSource = axe;
+        axeHotbar = spare;
+        return spare;
+    }
+
     // Keep inventory clicks out of the sword -> mace -> sword attack itself.
     private int prepareMace(LocalPlayer p, double fall) {
         int slot = mace(p, fall);
@@ -865,7 +968,7 @@ public final class ModuleAutoMace extends ClientModule {
         int spare = -1;
         for (int i = 0; i < 9; i++) {
             ItemStack item = p.getInventory().getItem(i);
-            if (i == heldSlot || i == chargeSlot || item.is(Items.MACE) || item.is(Items.WIND_CHARGE)) continue;
+            if (i == heldSlot || i == chargeSlot || i == axeHotbar || item.is(Items.MACE) || item.is(Items.WIND_CHARGE)) continue;
             spare = i;
             if (item.isEmpty()) break;
         }
@@ -908,6 +1011,10 @@ public final class ModuleAutoMace extends ClientModule {
     private void reset(LocalPlayer p) {
         if (p != null && getMc().gameMode != null) releaseHand(p);
         if (p != null && getMc().gameMode != null && p.containerMenu == p.inventoryMenu) {
+            if (axeSource >= 0 && (p.getInventory().getItem(axeHotbar).is(ItemTags.AXES)
+                || p.getInventory().getItem(axeHotbar).isEmpty())) {
+                swap(p, axeSource, axeHotbar);
+            }
             restoreMace(p);
             if (borrowed >= 0 && (borrowedWeapon.isEmpty() ? p.getInventory().getItem(heldSlot).isEmpty()
                 : p.getInventory().getItem(heldSlot).is(borrowedWeapon.getItem()))) {
@@ -916,6 +1023,7 @@ public final class ModuleAutoMace extends ClientModule {
             if (original >= 0 && p.getInventory().getSelectedSlot() == heldSlot) select(p, original);
         }
         borrowedWeapon = ItemStack.EMPTY;
+        axeSource = axeHotbar = -1;
         original = heldSlot = borrowed = jumpAt = maceSource = maceHotbar = -1;
         target = null;
         flight = null;

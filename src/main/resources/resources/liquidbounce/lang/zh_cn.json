@@ -704,6 +704,7 @@
   "liquidbounce.module.autoMace.targetRange.description": "长矛和珍珠的寻敌与追击范围，最多 50 格。近战攻击距离不变。",
   "liquidbounce.module.autoMace.autoMove.description": "空中自动接近目标，按方向键时由你控制。",
   "liquidbounce.module.autoMace.autoSwap.description": "优先持剑蓄力。没有剑或蓄力时间不足时，依次选用空手、方块、食物，攻击前切锤。关闭后直接持锤。",
+  "liquidbounce.module.autoMace.shieldSmash.description": "目标举盾时，用空手、食物或方块蓄力，秒切斧头破盾，下一 tick 用重锤轻击一次。没有斧头时照常攻击。",
   "liquidbounce.module.autoMace.windBurstChain.description": "风爆弹起后优先追击其他目标，没有新目标就继续攻击原目标。开启突进长矛或珍珠风弹后可在空中接近敌人。",
   "liquidbounce.module.autoMace.windChargeClutch.description": "预计会摔伤时才尝试在落地前投掷风弹。纯风弹起跳只计算低于受力点的落差。",
   "liquidbounce.module.maceKill.description": "使用重锤时一击击杀",
