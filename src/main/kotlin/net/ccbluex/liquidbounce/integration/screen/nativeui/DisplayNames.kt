@@ -51,7 +51,9 @@ private val IDENTIFIER_WORDS = Regex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+")
 private val VALUE_NAMES_ZH = mapOf(
     "TrackRange" to "空中追踪距离", "AutoMove" to "自动移动", "SilentRotation" to "静默转头",
     "AutoSwap" to "自动切换", "ShieldSmash" to "破盾锤", "WindBurstChain" to "风爆连锤", "WindChargeClutch" to "风弹落地保护",
-    "SpearChase" to "突进长矛追击", "PearlBoost" to "珍珠风弹起飞", "HighAltitude" to "高空起飞",
+    "SpearChase" to "突进长矛追击", "ElytraChase" to "鞘翅追击",
+    "AirPearlStrike" to "空中投珠追击",
+    "PearlBoost" to "珍珠风弹起飞", "HighAltitude" to "高空起飞",
     "PlayersOnly" to "仅玩家",
     "AnchorSettleDelay" to "重生锚稳定延迟", "BorderWidth" to "边框宽度",
     "Monsters" to "怪物", "Settings" to "设置", "SettingsX" to "设置面板 X 坐标",

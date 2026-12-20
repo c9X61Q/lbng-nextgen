@@ -153,6 +153,31 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
         return result;
     }
 
+    // The box is relative to the throwing eye. Test the whole swept segment:
+    // a pearl can enter and leave a player hitbox within a single tick.
+    static MaceFlightPlan directHit(AABB box, Vec3 motion, Vec3 inherited, double gravity) {
+        AABB moved = box;
+        Vec3 previous = box.getCenter().subtract(position(inherited, 0));
+        double gap = previous.length();
+        for (int t = 1; t <= 50; t++) {
+            moved = moved.move(motion);
+            Vec3 offset = moved.getCenter().subtract(position(inherited, t));
+            double remaining = offset.length() - 1.5 * travel(t);
+            if (remaining <= 0) {
+                // Solve for the fractional tick when the pearl reaches the target.
+                // Sampling only whole ticks can skip the entire box during a steep fall.
+                double fraction = gap / (gap - remaining);
+                Vec3 aim = previous.lerp(offset, fraction).normalize();
+                Vec3 intercept = moved.getCenter().subtract(motion.scale(1 - fraction));
+                return new MaceFlightPlan(aim, t, intercept);
+            }
+            gap = remaining;
+            previous = offset;
+            if (gravity > 0) motion = airMotion(motion, gravity);
+        }
+        return null;
+    }
+
     // Aim at the intercept, not the summit. The first three ticks allow the
     // server's spawn velocity to arrive before committing to a jump or throw.
     static MaceFlightPlan quick(Vec3 target, Vec3 inherited) {
@@ -160,6 +185,10 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
     }
 
     static MaceFlightPlan quick(Vec3 target, Vec3 inherited, int earliest, Vec3 origin, boolean canJump) {
+        return quick(target, inherited, earliest, origin, canJump, false);
+    }
+
+    static MaceFlightPlan quick(Vec3 target, Vec3 inherited, int earliest, Vec3 origin, boolean canJump, boolean close) {
         Vec3 flat = target.with(Axis.Y, 0);
         MaceFlightPlan best = null;
         double cost = Double.POSITIVE_INFINITY;
@@ -169,10 +198,10 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
             if (y2 <= 0) continue;
             Vec3 shot = horizontal.with(Axis.Y, Math.sqrt(y2));
             Vec3 v = shot.add(inherited);
-            var jump = canJump ? atTick(v, target, earliest, origin, t)
+            var jump = canJump ? atTick(v, target, earliest, origin, t, close)
                 : runningAt(v, target, earliest, inherited.scale(earliest), inherited, t);
-            if (jump == null) continue;
-            double score = hitCost(v, target, jump);
+            if (jump == null || close && !closeRelease(jump.fireAt)) continue;
+            double score = hitCost(v, target, jump, close);
             if (score < cost) {
                 cost = score;
                 best = new MaceFlightPlan(shot.scale(1 / 1.5), t, position(v, t));
@@ -186,13 +215,21 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
     }
 
     static JumpShot quickShot(Vec3 v, Vec3 target, int elapsed, Vec3 origin, Vec3 drift) {
+        return quickShot(v, target, elapsed, origin, drift, false);
+    }
+
+    static boolean closeRelease(int elapsed) {
+        return elapsed >= 8 && elapsed <= 14;
+    }
+
+    static JumpShot quickShot(Vec3 v, Vec3 target, int elapsed, Vec3 origin, Vec3 drift, boolean close) {
         JumpShot best = null;
         double cost = Double.POSITIVE_INFINITY;
         for (int t = elapsed + 2; t <= 75 && t < cost; t++) {
-            var jump = drift == null ? atTick(v, target, elapsed, origin, t)
+            var jump = drift == null ? atTick(v, target, elapsed, origin, t, close)
                 : runningAt(v, target, elapsed, origin, drift, t);
-            if (jump == null) continue;
-            double score = hitCost(v, target, jump);
+            if (jump == null || close && !closeRelease(jump.fireAt)) continue;
+            double score = hitCost(v, target, jump, close);
             if (score < cost) {
                 cost = score;
                 best = jump;
@@ -201,15 +238,15 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
         return best;
     }
 
-    private static double hitCost(Vec3 v, Vec3 target, JumpShot jump) {
+    private static double hitCost(Vec3 v, Vec3 target, JumpShot jump, boolean close) {
         int age = jump.shot.age;
         Vec3 offset = position(v, age).subtract(target);
         // Include the fall to melee reach and penalize shots sensitive to spread.
         return age + Math.sqrt(25 * (offset.y - 3)) + 2 * offset.horizontalDistance()
-            + 40 * Math.max(0, 1 + jump.shot.error);
+            + (close ? 120 : 40) * Math.max(0, 1 + jump.shot.error);
     }
 
-    private static JumpShot atTick(Vec3 v, Vec3 target, int elapsed, Vec3 origin, int t) {
+    private static JumpShot atTick(Vec3 v, Vec3 target, int elapsed, Vec3 origin, int t, boolean close) {
         Vec3 end = position(v, t);
         if (end.y < Math.max(4, target.y + 5) || end.subtract(target).horizontalDistance() >= 2) return null;
         Vec3 mid = position(v, t - 1).lerp(end, .5);
@@ -225,7 +262,7 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
             double a = 2.25 - motion.lengthSqr();
             int steps = (int) Math.round((Math.sqrt(dot * dot + a * aim.lengthSqr()) - dot) / a);
             int fire = t - steps - 1;
-            if (fire - j < elapsed) continue;
+            if (fire - j < elapsed || close && !closeRelease(fire)) continue;
             var shot = entryAt(v, fire, origin, motion, t, t);
             if (shot != null && (best == null || shot.error < best.shot.error)) {
                 best = new JumpShot(j == 0 ? -1 : fire - j, fire, origin, motion, shot);
@@ -331,7 +368,11 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
 
     static Vec3 nextMotion(Vec3 motion, boolean grounded) {
         return grounded ? new Vec3(motion.x * .546, 0, motion.z * .546)
-            : motion.multiply(.91F, .98F, .91F).add(0, -.08 * .98F, 0);
+            : airMotion(motion, .08);
+    }
+
+    static Vec3 airMotion(Vec3 motion, double gravity) {
+        return motion.multiply(.91F, .98F, .91F).add(0, -gravity * .98F, 0);
     }
 
     static Landing landing(Vec3 origin, Vec3 next, double height, int elapsed) {
