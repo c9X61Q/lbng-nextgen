@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.music
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,14 +39,13 @@ object MusicController {
     private val saveDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val playback = MusicPlayback(StreamingAudioBackend())
     private val queue = MusicQueue()
+    private val localPlaylists = MusicPlaylistLibrary()
     private val emptyTimeline = LyricTimeline(emptyList())
 
-    /** The session cookie the player supplied, if any. Never written to a log. */
-    @Volatile
-    private var cookie: String? = null
-
-    @Volatile
-    private var service: MusicService = NetEaseMusicService(cookieProvider = { cookie })
+    private val accountManager by lazy {
+        MusicAccountManager(MusicAccountStore(ConfigSystem.rootFolder.resolve("music/accounts.json").toPath()))
+    }
+    private val service: MusicService get() = accountManager.service()
 
     @Volatile
     private var generation = 0L
@@ -57,16 +57,25 @@ object MusicController {
     private var timeline: LyricTimeline = emptyTimeline
 
     private val queueFile: File by lazy { ConfigSystem.rootFolder.resolve("music/queue.json") }
+    private val playlistsFile: File by lazy { ConfigSystem.rootFolder.resolve("music/playlists.json") }
 
     @Volatile
     private var queueRestored = false
 
+    @Volatile
+    private var playlistsRestored = false
+
+    @Volatile
+    private var activePlaylistId: Long? = null
+
     init {
         // A finished track moves the queue on by itself; the mode decides what "next" means.
         playback.onEnded = { advanceAfterEnd() }
-        // Reading the saved queue is disk work, so it happens once on the IO scope instead of on the first frame that
-        // asks for a snapshot.
-        scope.launch { restoreQueueOnce() }
+        // Reading saved state is disk work, so it happens once on the IO scope instead of on the first frame.
+        scope.launch {
+            restoreQueueOnce()
+            restorePlaylistsOnce()
+        }
     }
 
     val snapshot: MusicSnapshot
@@ -77,6 +86,8 @@ object MusicController {
             queue = queue.tracks,
             queueIndex = queue.index,
             mode = queue.mode,
+            localPlaylists = localPlaylists.all,
+            activePlaylistId = activePlaylistId,
         )
 
     /** The play queue, in order. */
@@ -84,94 +95,54 @@ object MusicController {
 
     val queueMode: PlaybackMode get() = queue.mode
 
-    fun configure(endpoint: String) {
-        service = NetEaseMusicService(endpoint, cookieProvider = { cookie })
-    }
+    val localPlaylistTracks: List<LocalPlaylist> get() = localPlaylists.all
 
-    /**
-     * Signs the session in with a NetEase cookie.
-     *
-     * The client does not scrape a login page: a browser session is the player's own, and the only thing the music
-     * API needs from it is the `MUSIC_U` cookie. Passing it in explicitly is the smallest integration that is honest
-     * about what it is - the session belongs to whoever supplied it, and clearing the value signs out again.
-     */
-    fun setCookie(value: String?) {
-        cookie = value?.trim()?.takeIf { it.isNotEmpty() }
-        service = NetEaseMusicService(cookieProvider = { cookie })
-    }
+    fun configure(endpoint: String) = accountManager.configure(endpoint)
 
-    val isSignedIn: Boolean
-        get() = cookie != null
+    internal fun setLegacyCookie(value: String?) = accountManager.setLegacyCookie(value)
 
-    /**
-     * A sign-in the player started, if one is in progress.
-     *
-     * It lives here rather than in the window because the window is closed and reopened: a code that was issued must
-     * still be pollable after the player has looked away, and the session belongs to the client, not to a screen.
-     */
-    @Volatile
-    var pendingQr: MusicLogin.QrCode? = null
-        private set
+    internal val accounts: MusicAccountsSnapshot get() = accountManager.snapshot()
+    val isSignedIn: Boolean get() = accounts.activeId != null
+    val pendingQr: MusicLogin.QrCode? get() = accountManager.pendingQr
 
-    /** Asks the service for a QR code and remembers it. */
-    suspend fun startQrLogin(): MusicLogin.QrCode? {
-        val code = service.createQrLogin()
-        pendingQr = code
-        return code
-    }
+    internal suspend fun verifyCookie(value: String): Boolean = accountManager.verifyCookie(value)
+    internal suspend fun importLegacyAccount(): Boolean = accountManager.importLegacy()
+    internal fun discardLegacyAccount(): Boolean = accountManager.discardLegacy()
+    internal fun selectAccount(id: Long): Boolean = accountManager.select(id)
+    internal fun removeAccount(id: Long): Boolean = accountManager.remove(id)
+    internal fun signOutAccount(): Boolean = accountManager.guest()
 
-    /** Polls the remembered code; `AUTHORIZED` stores the session. */
-    suspend fun pollQrLogin(): MusicLogin.QrState? {
-        val code = pendingQr ?: return null
-        val state = service.pollQrLogin(code.key) ?: return null
-        if (state == MusicLogin.QrState.AUTHORIZED) {
-            // The service captured the cookie from the response headers; storing it is what makes the session live.
-            (service as? NetEaseMusicService)?.issuedCookieValue()?.let { applySession(it) }
-            pendingQr = null
-        }
-        if (state == MusicLogin.QrState.EXPIRED) pendingQr = null
-        return state
-    }
+    suspend fun startQrLogin(): MusicLogin.QrCode? = accountManager.startQr()
+    suspend fun pollQrLogin(): MusicLogin.QrState? = accountManager.pollQr()
+    fun cancelQrLogin() = accountManager.cancelLogin()
 
-    /** Signs in with a phone number and a password. Returns `false` when the service refused. */
-    suspend fun loginWithPhone(phone: String, password: String): Boolean {
-        val issued = service.loginWithPhone(phone, password) ?: return false
-        applySession(issued)
-        return true
-    }
+    suspend fun loginWithPhone(phone: String, password: String): Boolean =
+        accountManager.loginWithPhone(phone, password, sms = false)
 
-    /** Sends the SMS code for a phone sign-in. */
-    suspend fun sendPhoneCode(phone: String): Boolean = service.sendPhoneCode(phone)
+    suspend fun loginWithPhoneCode(phone: String, code: String): Boolean =
+        accountManager.loginWithPhone(phone, code, sms = true)
 
-    /** Signs in with a phone number and the SMS code. Returns `false` when the service refused. */
-    suspend fun loginWithPhoneCode(phone: String, code: String): Boolean {
-        val issued = service.loginWithPhoneCode(phone, code) ?: return false
-        applySession(issued)
-        return true
-    }
-
-    /** Stores a session cookie and rebuilds the service around it. */
-    fun applySession(cookieValue: String) {
-        val normalized = cookieValue.trim().removePrefix("MUSIC_U=").takeIf { it.isNotEmpty() } ?: return
-        setCookie("MUSIC_U=$normalized")
-    }
-
-    fun cancelQrLogin() {
-        pendingQr = null
-    }
-
-    suspend fun account(): MusicAccount? = service.account()
+    suspend fun sendPhoneCode(phone: String): Boolean = accountManager.sendPhoneCode(phone)
 
     suspend fun search(query: String): List<MusicTrack> = service.search(query)
 
+    internal suspend fun coverUrl(trackId: Long): String? = service.coverUrl(trackId)
+
     /** The account's own playlists; an anonymous session is told to sign in instead of shown an empty list. */
-    suspend fun playlists(): List<MusicPlaylist> {
-        val me = service.account()
-            ?: throw MusicServiceException("Sign in with a MUSIC_U cookie to see your playlists")
-        return service.playlists(me.userId)
+    suspend fun playlists(): List<MusicPlaylist> = withCurrentAccount { current ->
+        val me = current.account() ?: throw MusicServiceException("Sign in to see your playlists")
+        current.playlists(me.userId)
     }
 
-    suspend fun playlistTracks(playlistId: Long): List<MusicTrack> = service.playlistTracks(playlistId)
+    suspend fun playlistTracks(playlistId: Long): List<MusicTrack> =
+        withCurrentAccount { it.playlistTracks(playlistId) }
+
+    private suspend fun <T> withCurrentAccount(request: suspend (MusicService) -> T): T {
+        val current = service
+        val result = request(current)
+        if (current !== service) throw CancellationException("The music account changed")
+        return result
+    }
 
     suspend fun playFirst(query: String): MusicTrack {
         val result = search(query).firstOrNull()
@@ -226,6 +197,7 @@ object MusicController {
 
     /** Adds a track to the end of the queue; if nothing is playing yet, it starts it. */
     fun enqueue(item: MusicTrack) {
+        activePlaylistId = null
         queue.enqueue(item)
         persistQueue()
         if (queue.index < 0) {
@@ -236,12 +208,14 @@ object MusicController {
 
     fun enqueueAll(items: List<MusicTrack>) {
         if (items.isEmpty()) return
+        activePlaylistId = null
         queue.enqueueAll(items)
         persistQueue()
     }
 
     /** Replaces the queue with [items] and starts at [startAt]; this is what playing a playlist does. */
     fun replaceQueue(items: List<MusicTrack>, startAt: Int = 0) {
+        activePlaylistId = null
         val selected = queue.replace(items, startAt)
         persistQueue()
         if (selected != null) {
@@ -253,16 +227,19 @@ object MusicController {
 
     fun playQueueAt(index: Int) {
         val selected = queue.jumpTo(index) ?: return
+        activePlaylistId = null
         persistQueue()
         play(selected)
     }
 
     fun removeQueueAt(index: Int) {
+        activePlaylistId = null
         queue.removeAt(index)
         persistQueue()
     }
 
     fun clearQueue() {
+        activePlaylistId = null
         queue.clear()
         stop()
         persistQueue()
@@ -278,6 +255,54 @@ object MusicController {
 
     fun setMode(mode: PlaybackMode) {
         queue.mode = mode
+        val playlistId = activePlaylistId ?: return
+        if (mode != PlaybackMode.SEQUENTIAL && mode != PlaybackMode.REPEAT_ONE) return
+        if (localPlaylists.setMode(playlistId, mode) != null) persistPlaylists()
+    }
+
+    // ---- local playlists ----
+
+    fun createLocalPlaylist(name: String): LocalPlaylist {
+        val created = localPlaylists.create(name)
+        persistPlaylists()
+        return created
+    }
+
+    /** Adds without duplicating the same track. When this list is playing, its queue grows with it. */
+    fun addToLocalPlaylist(id: Long, track: MusicTrack): Boolean {
+        val added = localPlaylists.addTrack(id, track)
+        if (!added) return false
+        persistPlaylists()
+        if (activePlaylistId == id) {
+            queue.enqueue(track)
+            persistQueue()
+        }
+        return true
+    }
+
+    fun setLocalPlaylistMode(id: Long, mode: PlaybackMode): LocalPlaylist? {
+        val updated = localPlaylists.setMode(id, mode) ?: return null
+        if (activePlaylistId == id) queue.mode = updated.mode
+        persistPlaylists()
+        return updated
+    }
+
+    fun deleteLocalPlaylist(id: Long): Boolean {
+        if (!localPlaylists.delete(id)) return false
+        if (activePlaylistId == id) activePlaylistId = null
+        persistPlaylists()
+        return true
+    }
+
+    fun playLocalPlaylist(id: Long): LocalPlaylist? {
+        val playlist = localPlaylists.get(id) ?: return null
+        if (playlist.tracks.isEmpty()) return null
+        activePlaylistId = id
+        queue.mode = playlist.mode
+        val selected = queue.replace(playlist.tracks)
+        persistQueue()
+        if (selected != null) play(selected)
+        return playlist
     }
 
     /** Moves the playhead; a drag on the progress rail ends here. */
@@ -309,6 +334,7 @@ object MusicController {
 
     fun shutdown() {
         persistQueue()
+        persistPlaylists()
         stop()
         scope.cancel()
     }
@@ -337,6 +363,19 @@ object MusicController {
         }
     }
 
+    private fun restorePlaylistsOnce() {
+        if (playlistsRestored) return
+        synchronized(this) {
+            if (playlistsRestored) return
+            playlistsRestored = true
+            val saved = runCatching { playlistsFile.takeIf { it.isFile }?.readText() }
+                .getOrNull()
+                ?.let(MusicPlaylistStore::decode)
+                ?: return
+            localPlaylists.restore(saved)
+        }
+    }
+
     private fun persistQueue() {
         val payload = MusicQueueStore.encode(queue.tracks, queue.index)
         scope.launch(saveDispatcher) {
@@ -345,6 +384,16 @@ object MusicController {
             runCatching {
                 queueFile.parentFile?.mkdirs()
                 queueFile.writeText(payload)
+            }
+        }
+    }
+
+    private fun persistPlaylists() {
+        val payload = MusicPlaylistStore.encode(localPlaylists.all)
+        scope.launch(saveDispatcher) {
+            runCatching {
+                playlistsFile.parentFile?.mkdirs()
+                playlistsFile.writeText(payload)
             }
         }
     }
@@ -357,4 +406,6 @@ data class MusicSnapshot(
     val queue: List<MusicTrack> = emptyList(),
     val queueIndex: Int = -1,
     val mode: PlaybackMode = PlaybackMode.SEQUENTIAL,
+    val localPlaylists: List<LocalPlaylist> = emptyList(),
+    val activePlaylistId: Long? = null,
 )

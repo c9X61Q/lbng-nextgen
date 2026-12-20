@@ -19,7 +19,7 @@ import com.google.gson.JsonParser
  *
  * Only the metadata is stored. A resolved audio URL is a short-lived, session-bound link, so saving it would produce a
  * file that fails on the next launch and looks like a broken player; the URL is requested again when playback starts.
- * The play mode is not here either: it is a module setting, which already persists and is what the player edits.
+ * Playback mode belongs to ModuleMusic. Ignore mode fields in older queue files.
  */
 object MusicQueueStore {
 
@@ -31,15 +31,7 @@ object MusicQueueStore {
     fun encode(tracks: List<MusicTrack>, index: Int): String {
         val array = JsonArray()
         tracks.forEach { track ->
-            array.add(
-                JsonObject().apply {
-                    addProperty("id", track.id)
-                    addProperty("title", track.title)
-                    addProperty("artists", track.artists.joinToString("\u0001"))
-                    addProperty("album", track.album)
-                    addProperty("duration", track.durationMillis)
-                },
-            )
+            array.add(MusicTrackJson.encode(track))
         }
         return JsonObject().apply {
             add("tracks", array)
@@ -50,22 +42,34 @@ object MusicQueueStore {
     fun decode(source: String): SavedQueue? {
         if (source.isBlank()) return null
         val root = runCatching { JsonParser.parseString(source).asJsonObject }.getOrNull() ?: return null
-        val array = root.getAsJsonArray("tracks") ?: return null
+        val array = root.get("tracks")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
         val tracks = array.mapNotNull { element ->
-            runCatching {
-                val track = element.asJsonObject
-                MusicTrack(
-                    id = track.get("id").asLong,
-                    title = track.get("title").asString,
-                    artists = track.get("artists").asString.split('\u0001').filter { it.isNotEmpty() },
-                    album = track.get("album")?.takeUnless { it.isJsonNull }?.asString.orEmpty(),
-                    durationMillis = track.get("duration")?.takeUnless { it.isJsonNull }?.asLong ?: 0L,
-                )
-            }.getOrNull()
+            runCatching { MusicTrackJson.decode(element.asJsonObject) }.getOrNull()
         }
         if (tracks.isEmpty()) return null
-        val index = (root.get("index")?.takeUnless { it.isJsonNull }?.asInt ?: 0)
+        val index = (root.get("index")?.takeIf { it.isJsonPrimitive }?.asString?.toIntOrNull() ?: 0)
             .coerceIn(0, tracks.lastIndex)
         return SavedQueue(tracks, index)
     }
+}
+
+/** The small metadata record shared by the queue and local lists. Audio URLs are never persisted. */
+internal object MusicTrackJson {
+    fun encode(track: MusicTrack): JsonObject = JsonObject().apply {
+        addProperty("id", track.id)
+        addProperty("title", track.title)
+        addProperty("artists", track.artists.joinToString("\u0001"))
+        addProperty("album", track.album)
+        addProperty("duration", track.durationMillis)
+    }
+
+    fun decode(track: JsonObject): MusicTrack? = runCatching {
+        MusicTrack(
+            id = track.get("id").asLong,
+            title = track.get("title").asString,
+            artists = track.get("artists").asString.split('\u0001').filter { it.isNotEmpty() },
+            album = track.get("album")?.takeUnless { it.isJsonNull }?.asString.orEmpty(),
+            durationMillis = track.get("duration")?.takeUnless { it.isJsonNull }?.asLong ?: 0L,
+        )
+    }.getOrNull()
 }

@@ -471,7 +471,18 @@ object ClientRenderPipelines {
         withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
         withPrimitiveTopology(PrimitiveTopology.QUADS)
         forWorldRender(noDepthTest = false)
-        withDepthStencilState(DepthStencilState.DEFAULT)
+        // Test against blocks, but never let coplanar glyph layers occlude each other.
+        withDepthStencilState(DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+    }
+
+    @JvmField
+    val WorldTextGlow = newPipeline("world_text_glow") {
+        screenQuadSnippet()
+        withFragmentShader(ClientShaders.Fragment.WorldTextGlow)
+        withBindGroupLayout { withSampler("texture0") }
+        withCull(false)
+        withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT))
+        withDepthStencilState(optional())
     }
 
     private fun RenderPipeline.Builder.roundedRectSnippet() {

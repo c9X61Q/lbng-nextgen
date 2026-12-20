@@ -21,6 +21,7 @@ import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.withPush
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -1209,7 +1210,9 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             "chinese" -> UILanguage.set(UILanguageChoice.CHINESE)
             "positions" -> mc.execute { mc.gui.setScreen(NativePositionEditorScreen()) }
             "pet" -> mc.execute { mc.gui.setScreen(NativeDeskPetScreen()) }
-            "music" -> mc.execute { mc.gui.setScreen(NativeMusicScreen()) }
+            "music" -> mc.execute {
+                if (ModuleMusic.enabled) mc.gui.setScreen(NativeMusicScreen()) else ModuleMusic.enabled = true
+            }
             "world" -> {
                 val world = !isWorldMode
                 ModuleClickGui.nativeWorldSpace = world

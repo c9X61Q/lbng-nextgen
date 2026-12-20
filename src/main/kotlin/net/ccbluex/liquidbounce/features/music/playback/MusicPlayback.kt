@@ -61,6 +61,7 @@ data class PlaybackSnapshot(
 class MusicPlayback(private val backend: AudioBackend) {
     private val lock = Any()
     private var generation = 0L
+    @Volatile
     private var state = PlaybackSnapshot()
 
     /**
@@ -135,16 +136,15 @@ class MusicPlayback(private val backend: AudioBackend) {
      * Only an active track can be seeked, and the request is clamped a second short of the end so a drag to the far
      * right does not look like the track finished and advance the queue.
      */
-    fun seekTo(millis: Long): Boolean {
-        val target = synchronized(lock) {
-            val status = state.status
-            if (status != PlaybackStatus.PLAYING && status != PlaybackStatus.PAUSED) return false
-            val limit = (state.durationMillis - 1_000L).coerceAtLeast(0L)
-            millis.coerceIn(0L, limit).takeIf { it != state.positionMillis } ?: return false
-        }
-        if (!backend.seekTo(target)) return false
-        synchronized(lock) { state = state.copy(positionMillis = target) }
-        return true
+    fun seekTo(millis: Long): Boolean = synchronized(lock) {
+        val status = state.status
+        if (status != PlaybackStatus.PLAYING && status != PlaybackStatus.PAUSED) return false
+        val limit = (state.durationMillis - 1_000L).coerceAtLeast(0L)
+        val target = millis.coerceIn(0L, limit)
+        // The cached position is the last state transition, not the advancing audio clock.
+        if (target == backend.positionMillis() || !backend.seekTo(target)) return false
+        state = state.copy(positionMillis = target)
+        true
     }
 
     private inner class GenerationListener(private val expectedGeneration: Long) : AudioBackend.Listener {

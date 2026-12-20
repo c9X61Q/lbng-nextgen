@@ -37,6 +37,22 @@ class MusicQueueStoreTest {
     }
 
     @Test
+    fun `queue does not duplicate the module playback mode`() {
+        kotlin.test.assertFalse(MusicQueueStore.encode(listOf(first), 0).contains("\"mode\""))
+        assertNull(MusicQueueStore.decode("""{"tracks":[],"mode":"SHUFFLE"}"""))
+    }
+
+    @Test
+    fun `an older queue without a mode still restores its tracks`() {
+        val saved = """{"tracks":[{"id":7,"title":"Rain","artists":"A"}],"index":0}"""
+        val restored = checkNotNull(MusicQueueStore.decode(saved))
+
+        assertEquals(7L, restored.tracks.single().id)
+        val legacy = """{"tracks":[{"id":7,"title":"Rain","artists":"A"}],"index":0,"mode":"SHUFFLE"}"""
+        assertEquals(restored, MusicQueueStore.decode(legacy))
+    }
+
+    @Test
     fun `a saved index outside the queue is clamped`() {
         val saved = MusicQueueStore.encode(listOf(first), index = 7)
 

@@ -39,4 +39,14 @@ data class MusicPlaylist(
     val trackCount: Int = 0,
 )
 
+/** A player-owned list. Unlike [MusicPlaylist], it is stored locally and can be edited without an account. */
+data class LocalPlaylist(
+    val id: Long,
+    val name: String,
+    val tracks: List<MusicTrack> = emptyList(),
+    val mode: PlaybackMode = PlaybackMode.SEQUENTIAL,
+) {
+    val trackCount: Int get() = tracks.size
+}
+
 class MusicServiceException(message: String, cause: Throwable? = null) : Exception(message, cause)

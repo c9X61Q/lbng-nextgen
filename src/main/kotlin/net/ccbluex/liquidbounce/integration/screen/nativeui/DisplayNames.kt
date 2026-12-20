@@ -49,6 +49,10 @@ private val IDENTIFIER_WORDS = Regex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+")
 
 /** Exact phrases where word-by-word substitution would lose the meaning or put the words in an unnatural order. */
 private val VALUE_NAMES_ZH = mapOf(
+    "TrackRange" to "空中追踪距离", "AutoMove" to "自动移动", "SilentRotation" to "静默转头",
+    "AutoSwap" to "自动切换", "WindBurstChain" to "风爆连锤", "WindChargeClutch" to "风弹落地保护",
+    "SpearChase" to "突进长矛追击", "PearlBoost" to "珍珠风弹起飞", "HighAltitude" to "高空起飞",
+    "PlayersOnly" to "仅玩家",
     "AnchorSettleDelay" to "重生锚稳定延迟", "BorderWidth" to "边框宽度",
     "Monsters" to "怪物", "Settings" to "设置", "SettingsX" to "设置面板 X 坐标",
     "SettingsY" to "设置面板 Y 坐标", "ShowStage" to "显示阶段",
@@ -201,6 +205,8 @@ private val VALUE_NAMES_ZH = mapOf(
     "Volume" to "音量", "Sound" to "声音", "Song" to "歌曲", "PianoOnly" to "仅钢琴",
     "Karaoke" to "卡拉OK", "LyricsFont" to "歌词字体", "LyricsOffset" to "歌词偏移",
     "LyricsSide" to "歌词位置", "WorldLyrics" to "世界歌词", "PlaybackMode" to "播放模式",
+    "ScatterSide" to "歌词落点", "ScreenLyricsPosition" to "小窗停靠", "LyricsHudScale" to "歌词小窗缩放",
+    "LyricsHudOpacity" to "歌词小窗背景不透明度", "LyricsHudX" to "小窗水平偏移", "LyricsHudY" to "小窗垂直偏移",
     "ChatMessage" to "聊天消息", "MessageDelay" to "消息延迟", "MessageSource" to "消息来源",
     "MessageConverter" to "消息转换器", "CustomFormatter" to "自定义格式器", "Prefix" to "前缀",
     "Suffix" to "后缀", "TriggerSentence" to "触发语句", "AnswerTemplate" to "回答模板",

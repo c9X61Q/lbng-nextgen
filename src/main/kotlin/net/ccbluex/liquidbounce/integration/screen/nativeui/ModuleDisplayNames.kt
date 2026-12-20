@@ -106,6 +106,7 @@ internal val MODULE_NAMES_ZH = mapOf(
     "AutoRespawn" to "自动重生",
     "AutoShop" to "自动商店",
     "AutoGapple" to "自动金苹果",
+    "AutoMace" to "自动重锤",
     "AutoTotem" to "自动图腾",
     "AutoWalk" to "自动行走",
     "AutoWindCharge" to "自动风弹",

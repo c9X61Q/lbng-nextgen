@@ -24,7 +24,6 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DOffscreenRenderer;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeDeskPetScreen;
-import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeMusicScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativePositionEditorScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen;
 import net.ccbluex.liquidbounce.render.engine.GlassBackdrop;
@@ -53,8 +52,7 @@ public abstract class MixinGuiRenderer {
             return;
         }
         // These screens blur their own surfaces and keep the rest of the scene sharp.
-        if (client.gui.screen() instanceof NativeMusicScreen
-            || client.gui.screen() instanceof NativeDeskPetScreen
+        if (client.gui.screen() instanceof NativeDeskPetScreen
             || client.gui.screen() instanceof NativePositionEditorScreen) {
             GlassBackdrop.onGuiDraw(false);
         }

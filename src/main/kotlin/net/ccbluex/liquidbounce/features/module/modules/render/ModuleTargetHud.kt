@@ -10,149 +10,127 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.render
 
-import net.ccbluex.liquidbounce.config.types.list.Tagged
-import net.ccbluex.liquidbounce.event.EventListener
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
+import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.hud.target.HealthResolver
 import net.ccbluex.liquidbounce.features.hud.target.HealthSource
+import net.ccbluex.liquidbounce.features.hud.target.TargetCard
 import net.ccbluex.liquidbounce.features.hud.target.TargetOverlayGeometry
 import net.ccbluex.liquidbounce.features.hud.target.TargetPaint
+import net.ccbluex.liquidbounce.features.hud.target.VisibleTargetOverlay
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
-import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleUiTheme
+import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguage
+import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguageChoice
+import net.ccbluex.liquidbounce.render.FontManager
 import net.ccbluex.liquidbounce.render.drawQuad
 import net.ccbluex.liquidbounce.render.drawRoundedRect
+import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.mc
-import net.ccbluex.liquidbounce.utils.combat.TargetTracker
-import net.ccbluex.liquidbounce.utils.entity.interpolateCurrentPosition
-import net.ccbluex.liquidbounce.utils.render.WorldToScreen.calculateScreenPos
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.item.ItemStack
-import kotlin.math.floor
+import kotlin.math.exp
+import net.ccbluex.liquidbounce.features.hud.AmberHudPalette as Colors
 
-object ModuleTargetHud : ClientModule("TargetHUD", ModuleCategories.RENDER, state = false), EventListener {
-    internal val healthSource = enumChoice("HealthSource", HealthSource.AUTO)
-    internal val size by float("Size", 0.20f, 0.01f..0.60f, "x").onChange {
-        if (it in 0.01f..0.60f) it else 0.20f
-    }
-    internal val verticalOffset by float("VerticalOffset", 0f, -1f..2.5f, "m")
-    internal val showNumbers by boolean("Numbers", true)
-    internal val showFace by boolean("Face", true)
-    internal val targetMode = enumChoice("Target", TargetMode.AUTO)
+object ModuleTargetHud : ClientModule("TargetHUD", ModuleCategories.RENDER, state = false) {
+    private val size by float("Size", 0.20f, 0.01f..0.60f, "x")
+    private val showNumbers by boolean("Numbers", true)
+    private val showFace by boolean("Face", true)
 
-    enum class TargetMode(override val tag: String) : Tagged {
-        AUTO("Auto"),
-        CROSSHAIR("Crosshair"),
-        LAST("Last"),
-    }
-
+    private const val TITLE_SCALE = 1.08f
+    private const val META_SCALE = 0.78f
     private var lastTarget: LivingEntity? = null
-    private var lastSeenAt = 0L
+    private var startedAt = 0L
+    private var updatedAt = 0L
+    private var bar: Float? = null
+
+    override fun onDisabled() = resetAnimation()
+
+    @Suppress("unused")
+    private val worldChangeHandler = handler<WorldChangeEvent> { resetAnimation() }
+
+    private fun resetAnimation() {
+        lastTarget = null
+        startedAt = 0L
+        updatedAt = 0L
+        bar = null
+    }
 
     @Suppress("unused")
     private val overlayHandler = handler<OverlayRenderEvent> { event ->
-        val target = resolveTarget() ?: return@handler
-        draw(event.context, target, event.tickDelta)
+        if (!FontManager.isLoaded || mc.gui.hud.isHidden || !drawFocusedCard(event.context)) resetAnimation()
     }
 
-    private fun resolveTarget(): LivingEntity? {
-        val crosshair = mc.crosshairPickEntity as? LivingEntity
-        val picked = when (targetMode.get()) {
-            TargetMode.CROSSHAIR -> crosshair
-            TargetMode.LAST -> lastTarget
-            TargetMode.AUTO -> crosshair ?: lastTarget?.takeIf { System.currentTimeMillis() - lastSeenAt < HOLD_MILLIS }
-        }
-        if (picked != null && picked.isAlive && picked !== mc.player) {
-            lastTarget = picked
-            lastSeenAt = System.currentTimeMillis()
-        }
-        return picked?.takeIf { it.isAlive }
+    private fun drawFocusedCard(graphics: GuiGraphicsExtractor): Boolean {
+        val target = mc.crosshairPickEntity as? LivingEntity ?: return false
+        val state = VisibleTargetOverlay.focusedState(target) ?: return false
+        val title = TargetPaint.title(state.nameTag ?: target.type.description) ?: return false
+        val hp = HealthResolver.healthOf(target, HealthSource.AUTO)
+            ?.let { (it + target.absorptionAmount).coerceAtLeast(0f).toInt() }
+        val scale = TargetOverlayGeometry.scaleOf(size)
+        val card = TargetOverlayGeometry.card(graphics.guiWidth(), graphics.guiHeight(), scale,
+            TargetPaint.width(title, TITLE_SCALE * scale), showFace, hp != null) ?: return false
+        val offset = animate(target, hp) * card.scale
+        drawCard(graphics, target, title, hp, card.copy(y = card.y + offset))
+        return true
     }
 
-    private fun draw(graphics: GuiGraphicsExtractor, target: LivingEntity, partial: Float) {
-        val anchor = target.interpolateCurrentPosition(partial).add(
-            0.0, target.bbHeight / 2.0 + verticalOffset.toDouble(), 0.0,
-        )
-        val screen = calculateScreenPos(anchor) ?: return
-        val scale = TargetOverlayGeometry.scaleOf(size).coerceAtLeast(0.01f)
-        val health = HealthResolver.healthOf(target, healthSource.get())
-        val maxHealth = HealthResolver.maxHealthOf(target)
-        val absorption = target.absorptionAmount
-        val armor = TargetPaint.armorOf(target)
-        val faceSize = if (showFace) 50f * scale else 0f
-        val textColumn = 92f * scale
-        val armorWidth = if (armor.isEmpty()) {
-            0f
-        } else {
-            (armor.size * 40f + (armor.size - 1) * 10f + 5f) * scale
+    /** Ease in once; loss of focus or visibility hides everything in the same frame. */
+    private fun animate(target: LivingEntity, hp: Int?): Float {
+        val now = System.nanoTime()
+        if (lastTarget !== target) {
+            lastTarget = target
+            startedAt = now
+            bar = null
         }
-        val contentWidth = faceSize + (if (showFace) 10f * scale else 0f) + textColumn + armorWidth
-        val width = contentWidth + 30f * scale
-        val height = 78f * scale
-        val left = screen.x - width / 2f
-        val top = TargetOverlayGeometry.centeredTop(screen.y, height)
+        val elapsed = ((now - updatedAt) / 1_000_000f).coerceIn(0f, 250f)
+        updatedAt = now
+        // A public label has no maximum: use a 20-point reference scale, never private attributes.
+        bar = hp?.let {
+            val current = (it / 20f).coerceIn(0f, 1f)
+            current + ((bar ?: current) - current) * exp(-elapsed / 85f)
+        }
+        val remaining = (1f - (now - startedAt) / 140_000_000f).coerceIn(0f, 1f)
+        return TargetOverlayGeometry.CARD_ENTER_OFFSET * remaining * remaining
+    }
 
-        graphics.drawRoundedRect(left, top, left + width, top + height, 5f * scale, SimpleUiTheme.sidebar)
-        val mainLeft = left + 15f * scale
-        val mainTop = top + 10f * scale
-        if (showFace) {
-            TargetPaint.face(graphics, target, mainLeft, mainTop, faceSize, 255)
-        }
-        val textLeft = mainLeft + faceSize + if (showFace) 10f * scale else 0f
-        TargetPaint.text(graphics, target.name.string, textLeft, mainTop + 3f * scale,
-            SimpleUiTheme.text, scale)
+    private fun drawCard(graphics: GuiGraphicsExtractor, target: LivingEntity, title: String, hp: Int?, card: TargetCard) {
+        val (x, y, width, height, textX, textWidth, scale) = card
+        val right = textX + textWidth
+        val accent = ModuleHud.accent
+        val shadowOffset = TargetOverlayGeometry.CARD_SHADOW_OFFSET * scale
+        graphics.drawRoundedRect(x, y + shadowOffset, x + width, y + height + shadowOffset,
+            6f * scale, Color4b.BLACK.alpha(65))
+        graphics.drawRoundedRect(x, y, x + width, y + height, 6f * scale, Colors.PANEL.alpha(250),
+            Colors.PANEL.alpha(235), Colors.BORDER, 0.8f * scale)
+        if (showFace) TargetPaint.face(graphics, target, x + 5f * scale, y + height / 2f - 14f * scale, scale)
+
+        val metadataY = y + (if (hp == null) height / 2f - 6f * scale else 10f * scale)
+        val caption = if (UILanguage.current == UILanguageChoice.CHINESE) "目标" else "TARGET"
+        graphics.drawRoundedRect(textX, metadataY - 1.5f * scale, textX + 3f * scale, metadataY + 1.5f * scale,
+            1.5f * scale, accent)
+        TargetPaint.text(graphics, caption, textX + 6f * scale, metadataY, accent, META_SCALE * scale)
+        val name = TargetPaint.fit(title, textWidth, TITLE_SCALE * scale)
+        TargetPaint.text(graphics, name, textX, metadataY + 11.5f * scale, Colors.TEXT, TITLE_SCALE * scale)
+        if (hp == null) return
+        val ink = TargetPaint.healthInk(hp)
         if (showNumbers) {
-            val healthText = "${floor(health ?: 0f).toInt()}"
-            TargetPaint.text(graphics, healthText, textLeft, mainTop + 29f * scale,
-                SimpleUiTheme.secondary, scale)
-            TargetPaint.text(graphics, "♥", textLeft + 22f * scale, mainTop + 29f * scale,
-                SimpleUiTheme.error, scale)
-            var statX = textLeft + 44f * scale
-            if (absorption > 0f) {
-                TargetPaint.text(graphics, "${floor(absorption).toInt()} ◆", statX, mainTop + 29f * scale,
-                    SimpleUiTheme.warning, scale)
-                statX += 42f * scale
-            }
-            TargetPaint.text(graphics, "${target.armorValue} ▣", statX, mainTop + 29f * scale,
-                SimpleUiTheme.secondary, scale)
+            val score = "$hp HP"
+            val left = right - TargetPaint.width(score, META_SCALE * scale)
+            TargetPaint.text(graphics, score, left, metadataY, ink, META_SCALE * scale)
         }
-        drawArmor(graphics, armor, textLeft + textColumn + 5f * scale, mainTop + 10f * scale, scale)
 
-        val fraction = if (health != null && maxHealth > 0f) {
-            ((health + absorption) / (maxHealth + absorption)).coerceIn(0f, 1f)
-        } else {
-            0f
+        val barTop = y + height - 11f * scale
+        val bottom = barTop + 4f * scale
+        graphics.drawRoundedRect(textX, barTop, right, bottom, 2f * scale, Colors.BORDER)
+        val fill = textWidth * (bar ?: 0f)
+        if (fill > 0.2f) {
+            graphics.drawRoundedRect(textX, barTop, textX + fill, bottom, minOf(2f * scale, fill / 2f), ink)
         }
-        if (fraction > 0f) {
-            graphics.drawQuad(left, top + 70f * scale, left + width * fraction, top + 78f * scale,
-                SimpleUiTheme.error)
+        for (tick in 1..3) {
+            val marker = textX + textWidth * tick / 4f
+            graphics.drawQuad(marker - 0.4f * scale, barTop, marker + 0.4f * scale, bottom, Colors.PANEL)
         }
     }
-
-    private fun drawArmor(
-        graphics: GuiGraphicsExtractor,
-        armor: List<ItemStack>,
-        left: Float,
-        top: Float,
-        scale: Float,
-    ) {
-        armor.forEachIndexed { index, stack ->
-            val x = left + index * 50f * scale
-            TargetPaint.item(graphics, stack, x, top, 30f * scale)
-            val durability = TargetPaint.durabilityOf(stack) ?: return@forEachIndexed
-            val active = (durability * 10f).toInt()
-            repeat(10) { point ->
-                graphics.drawRoundedRect(x + 35f * scale, top + (27f - point * 3f) * scale,
-                    x + 40f * scale, top + (30f - point * 3f) * scale, scale,
-                    if (point < active) SimpleUiTheme.accent else SimpleUiTheme.input)
-            }
-        }
-    }
-
-    private const val HOLD_MILLIS = 2500L
-
-    @Suppress("unused")
-    private val tracker = TargetTracker()
 }

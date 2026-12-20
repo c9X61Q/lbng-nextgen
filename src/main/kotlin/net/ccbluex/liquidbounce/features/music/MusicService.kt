@@ -16,6 +16,7 @@ interface MusicService {
     suspend fun search(query: String, limit: Int = 20): List<MusicTrack>
     suspend fun resolve(trackId: Long): ResolvedAudio
     suspend fun lyrics(trackId: Long): LyricTimeline
+    suspend fun coverUrl(trackId: Long): String? = null
 
     /** The signed-in account, or `null` when the session is anonymous. */
     suspend fun account(): MusicAccount?
@@ -40,6 +41,9 @@ interface MusicService {
 
     /** Polls a QR key; `null` when the provider has no QR sign-in. */
     suspend fun pollQrLogin(key: String): MusicLogin.QrState? = null
+
+    /** Session issued by the last successful QR flow, if the provider supplies one. */
+    fun issuedCookieValue(): String? = null
 
     /**
      * Signs in with a phone number and a password.

@@ -162,6 +162,7 @@ enum class Strings(val english: String, val chinese: String) {
     BUNDLED("Bundled", "内置"),
     SEARCH_TAB("Search", "搜索"),
     QUEUE_TAB("Queue", "队列"),
+    LISTS_TAB("Lists", "歌曲列表"),
     PLAYLISTS_TAB("Playlists", "歌单"),
     RELOAD("Reload", "刷新"),
     TRACK_PLACEHOLDER("Track, artist…", "曲目、歌手…"),

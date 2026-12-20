@@ -53,7 +53,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @NullMarked
 @Mixin(LivingEntityRenderer.class)
@@ -156,18 +155,6 @@ public abstract class MixinLivingEntityRenderer<T extends LivingEntity, S extend
 
         var entity = ((EntityRenderStateAddition) state).liquid_bounce$getEntity();
         return ModuleChams.INSTANCE.trackIfNeeded(original, entity);
-    }
-
-    // NameTags
-    /**
-     * The client's name tags draw their own plate over the head; vanilla would draw a plain white name in the same spot.
-     * One of the two has to go, and the replacement is the one the player asked for.
-     */
-    @Inject(method = "shouldShowName(Lnet/minecraft/world/entity/LivingEntity;D)Z", at = @At("HEAD"), cancellable = true)
-    private void hideVanillaNameForNameTags(LivingEntity entity, double distance, CallbackInfoReturnable<Boolean> cir) {
-        if (ModuleNameTags.INSTANCE.getEnabled()) {
-            cir.setReturnValue(false);
-        }
     }
 
     // FreeCam

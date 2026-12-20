@@ -12,41 +12,33 @@ package net.ccbluex.liquidbounce.features.music.lyrics
 
 import net.ccbluex.liquidbounce.render.FontManager
 import net.ccbluex.liquidbounce.render.WorldRenderEnvironment
-import net.ccbluex.liquidbounce.render.engine.font.HorizontalAnchor
+import net.ccbluex.liquidbounce.render.engine.font.FontRenderer
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.withPositionRelativeToCamera
 import net.ccbluex.liquidbounce.render.withPush
-import net.ccbluex.liquidbounce.utils.text.asPlainText
-import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.Vec3
-import kotlin.math.max
+import net.ccbluex.liquidbounce.render.effect.OutlineGlow
+import net.ccbluex.liquidbounce.render.getDynamicTransformsUniform
+import net.ccbluex.liquidbounce.render.mesh.BatchCollector
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
  * Look of the world-space lyrics, independent of where they are placed.
  *
- * The palette is deliberately narrow: white text with a white aura and a black drop shadow, so the words stay readable
+ * The palette is deliberately narrow: white text with a white outline and a subtle shadow, so the words stay readable
  * against sky, stone and night alike.
  */
 data class WorldLyricsStyle(
-    /** Size of one font unit in blocks. */
+    /** Relative height at placement, independent of the atlas resolution. */
     val scale: Float = 0.025f,
     val glow: Boolean = true,
-    /** Frosted glass card behind the current line, in the style of a visionOS window. */
-    val glass: Boolean = true,
-    /** How present the glass is, `0..1`; low values keep only a faint frost so the words stay the subject. */
-    val glassOpacity: Float = 0.6f,
     val depthTest: Boolean = true,
-    val showTranslation: Boolean = true,
-    val showNext: Boolean = true,
     val fadeDurationMillis: Long = 400L,
     /** Loudness of the audio, `0..1`; widens the aura instead of moving anything. */
     val amplitude: Float = 0f,
     /** Word-by-word reveal with a small pop on every newly sung character. */
     val karaoke: Boolean = true,
     val textColor: Color4b = Color4b.WHITE,
-    val translationColor: Color4b = Color4b(214, 226, 238, 220),
     val nextColor: Color4b = Color4b(196, 206, 220),
     val glowColor: Color4b = Color4b.WHITE,
     val shadowColor: Color4b = Color4b(0, 0, 0, 170),
@@ -58,253 +50,138 @@ data class WorldLyricsStyle(
 data class WorldLyricsAmbience(
     /** Raw block/sky light at the anchor, `0` in a cave, `1` in full daylight. */
     val lightLevel: Float = 1f,
-    /** Wall clock for the idle motion; animations stay smooth at any frame rate because they are time based. */
-    val timeMillis: Long = System.currentTimeMillis(),
 )
 
 /**
- * Draws the current lyric line and its neighbours as a billboard at a world position.
+ * Draws one sentence per world-space anchor without a background.
  *
- * The renderer owns its text cache: a [LyricTimeline] is turned into [Component]s once when the shown line changes,
- * so a frame only measures and submits glyph quads. It never touches the network, the audio stream or any resource
- * that has to be closed, and everything it draws is scoped to [render] - the pose stack and the batch collector are
- * restored by the caller's event lifecycle.
+ * The renderer caches the visible text and karaoke layout. It prepares the current glyphs once for each
+ * visible run, then shares that preparation across the shadow, glow and core passes. It never touches the
+ * network or audio stream, and it leaves pose and batch lifetimes to the render event.
  */
 @Suppress("TooManyFunctions")
 class WorldLyricsRenderer {
 
-    private var cachedTimeline: LyricTimeline? = null
-    private var cachedIndex = -1
-    private var current: Component = Component.empty()
-    private var currentPlain: String = ""
-    private var translation: Component? = null
-    private var next: Component? = null
+    private val layouts = WorldLyricsLayoutCache()
+    private val outlineBatch = BatchCollector()
+    private val shadowBatch = BatchCollector()
 
-    /**
-     * Draws [timeline] at [positionMillis] around [anchor].
-     *
-     * @param opacity multiplied into every line's alpha, for distance fade
-     * @return whether anything was drawn
-     */
     fun render(
-        environment: WorldRenderEnvironment,
-        anchor: Vec3,
-        timeline: LyricTimeline,
-        positionMillis: Long,
-        style: WorldLyricsStyle,
-        opacity: Float = 1f,
-        ambience: WorldLyricsAmbience = WorldLyricsAmbience(),
+        environment: WorldRenderEnvironment, anchor: Vec3, timeline: LyricTimeline, positionMillis: Long,
+        style: WorldLyricsStyle, opacity: Float = 1f, ambience: WorldLyricsAmbience = WorldLyricsAmbience(),
     ): Boolean {
-        if (timeline.isEmpty || opacity <= 0f) return false
         val frame = LyricsEngine.frameAt(timeline, positionMillis, style.fadeDurationMillis) ?: return false
-        val alpha = frame.alpha * opacity
-        if (alpha <= 0f) return false
-
-        updateCache(timeline, frame)
-        val sway = idleSway(ambience.timeMillis)
-
-        environment.withPositionRelativeToCamera(anchor) {
-            poseStack.withPush {
-                poseStack.rotate(camera.rotation())
-                poseStack.translate(sway, frame.rise + idleBob(ambience.timeMillis), 0f)
-                val fontScale = style.scale / FontManager.LYRICS_FONT_SCALE
-                poseStack.scale(fontScale, -fontScale, fontScale)
-                drawLines(style, frame, alpha, ambience.lightLevel.coerceIn(0f, 1f))
-            }
+        if (frame.alpha * opacity <= 0f) return false
+        val layout = layouts.resolve(timeline, frame)
+        val point = LyricPoint(anchor, 4f)
+        renderPasses(environment, style) { env, mask ->
+            env.drawLine(point, layout, positionMillis, style, frame.alpha * opacity, ambience.lightLevel, mask)
         }
         return true
     }
 
-    /**
-     * A hologram in daylight must not outshine the sky, and one at night may glow; this keeps the aura proportional
-     * to how dark the place is, so the text sits in the scene instead of on top of it.
-     */
-    private fun auraStrength(ambience: Float): Float = 1.35f - 0.75f * ambience.coerceIn(0f, 1f)
-
-    /** Horizontal drift in blocks, slow enough to read as the hologram breathing rather than as movement. */
-    private fun idleSway(timeMillis: Long): Float =
-        (sin(timeMillis / 1_000.0 * 0.55) * 0.02).toFloat()
-
-    /** Vertical drift in blocks, out of phase with [idleSway] so the motion is a slow figure eight. */
-    private fun idleBob(timeMillis: Long): Float =
-        (sin(timeMillis / 1_000.0 * 0.9 + 1.3) * 0.015).toFloat()
-
-    /**
-     * Drops the cached text, for when the renderer outlives the timeline it showed.
-     */
-    fun reset() {
-        cachedTimeline = null
-        cachedIndex = -1
-        current = Component.empty()
-        currentPlain = ""
-        translation = null
-        next = null
-    }
-
-    private fun updateCache(timeline: LyricTimeline, frame: LyricsFrame) {
-        if (cachedTimeline === timeline && cachedIndex == frame.index) return
-        cachedTimeline = timeline
-        cachedIndex = frame.index
-        currentPlain = frame.current.text
-        current = frame.current.text.asPlainText()
-        translation = frame.current.translation?.takeIf { it.isNotBlank() }?.asPlainText()
-        next = frame.next?.text?.takeIf { it.isNotBlank() }?.asPlainText()
-    }
-
-    private fun WorldRenderEnvironment.drawLines(
-        style: WorldLyricsStyle,
-        frame: LyricsFrame,
-        alpha: Float,
-        lightLevel: Float,
+    internal fun renderFloating(
+        environment: WorldRenderEnvironment, lines: List<FloatingLyric>, position: Long, style: WorldLyricsStyle,
     ) {
-        // The aura follows the loudness of the track, scaled by how dark the place is: bright sun means a faint
-        // halo, a cave or the night lets it bloom.
-        val amplitude = style.amplitude.coerceIn(0f, 1f)
-        val aura = auraStrength(lightLevel)
-
-        if (style.glass) {
-            drawGlass(style, alpha, amplitude)
+        if (lines.isEmpty()) return
+        renderPasses(environment, style) { env, mask ->
+            for (cue in lines) {
+                env.drawLine(cue.point, cue.layout, position, style, cue.opacity, 1f, mask, cue.brightness)
+            }
         }
+    }
 
-        if (style.karaoke && frame.hasWordTimings) {
-            drawKaraoke(style, frame, alpha, amplitude, aura)
-        } else {
-            drawHologram(current, centeredLeft(current), 0f, alpha, amplitude, style, aura = aura)
+    /** One vanilla entity_outline pass for all visible lines, followed by the crisp, unlit glyphs. */
+    private fun renderPasses(
+        scene: WorldRenderEnvironment, style: WorldLyricsStyle, draw: (WorldRenderEnvironment, Boolean) -> Unit,
+    ) {
+        if (style.glow) {
+            OutlineGlow.drawVanillaText(scene.renderTarget) { target ->
+                draw(WorldRenderEnvironment(target, scene.poseStack, scene.camera, outlineBatch), true)
+                if (outlineBatch.isEmpty) return@drawVanillaText false
+                outlineBatch.flush(
+                    target.colorTextureView!!, scene.renderTarget.depthTextureView, getDynamicTransformsUniform(),
+                )
+                true
+            }
         }
-
-        val fontHeight = FontManager.LYRICS_RENDERER.height
-        val translated = translation
-        if (style.showTranslation && translated != null) {
-            drawHologram(
-                translated,
-                centeredLeft(translated),
-                fontHeight * 0.85f,
-                alpha * 0.82f,
-                amplitude * 0.5f,
-                style,
-                color = style.translationColor,
-                aura = aura,
-            )
-        }
-        val upcoming = next
-        if (style.showNext && upcoming != null) {
-            drawHologram(
-                upcoming,
-                centeredLeft(upcoming),
-                fontHeight * 2.05f,
-                alpha * (0.38f + 0.1f * amplitude),
-                amplitude * 0.3f,
-                style,
-                color = style.nextColor,
-                aura = aura,
+        draw(scene, false)
+        // The world batch sorts quads by camera distance. Submit shadows first so that
+        // an off-axis line can never sort its own shadow in front of the letters.
+        if (!shadowBatch.isEmpty) {
+            shadowBatch.flush(
+                scene.renderTarget.colorTextureView!!, scene.renderTarget.depthTextureView, getDynamicTransformsUniform(),
             )
         }
     }
 
-    /**
-     * The visionOS-style glass card behind the current line. It wraps the line and, when present, its translation;
-     * the next line stays outside the card so the hierarchy reads as "now" versus "later".
-     */
-    private fun WorldRenderEnvironment.drawGlass(style: WorldLyricsStyle, alpha: Float, amplitude: Float) {
+    fun reset() = layouts.clear()
+
+    private fun WorldRenderEnvironment.drawLine(
+        point: LyricPoint, layout: WorldLyricsLayout, position: Long, style: WorldLyricsStyle,
+        alpha: Float, lightLevel: Float, mask: Boolean, brightness: Float = 1f,
+    ) {
         val font = FontManager.LYRICS_RENDERER
-        val translated = if (style.showTranslation) translation else null
-        val contentWidth = max(
-            font.getStringWidth(current, 1f),
-            translated?.let { font.getStringWidth(it, 1f) } ?: 0f,
-        )
-        if (contentWidth <= 0f) return
-        val fontHeight = font.height
-        val contentHeight = if (translated != null) fontHeight * 0.85f + fontHeight else fontHeight
-        val halfHeight = contentHeight / 2f + GLASS_PAD_Y
-        WorldLyricsGlass.render(
-            this,
-            centerY = contentHeight / 2f,
-            halfWidth = contentWidth / 2f + GLASS_PAD_X,
-            halfHeight = halfHeight,
-            radius = halfHeight * 0.55f,
-            z = -1.5f * FontManager.LYRICS_FONT_SCALE,
-            alpha = alpha * style.glassOpacity.coerceIn(0f, 1f),
-            depthTest = style.depthTest,
-            amplitude = amplitude,
-            unitScale = FontManager.LYRICS_FONT_SCALE,
-        )
+        val timed = style.karaoke && layout.pieces.isNotEmpty()
+        val width = if (timed) {
+            layout.preparePieces { font.prepareWorldText(it.component, it.run) }
+        } else {
+            font.prepareWorldText(layout.current.component, layout.current.run)
+        }
+        val scale = lyricWorldScale(style.scale, point.distance, font.height, width)
+        withPositionRelativeToCamera(point.center) {
+            poseStack.withPush {
+                poseStack.rotate(point.rotation ?: camera.rotation())
+                poseStack.scale(scale, -scale, scale)
+                poseStack.translate(0f, -font.height * 0.5f, 0f)
+                if (mask) {
+                    val color = style.glowColor.fade(alpha)
+                    val maskScale = 1f + (brightness - 1f).coerceAtLeast(0f) * 0.16f
+                    if (timed) {
+                        for (piece in layout.pieces) {
+                            val x = piece.centerFromLeft - width / 2f
+                            font.drawPreparedWorldText(piece.text.run, x, 0f, maskScale, color, style.depthTest)
+                        }
+                    } else {
+                        font.drawPreparedWorldText(layout.current.run, 0f, 0f, maskScale, color, style.depthTest)
+                    }
+                } else {
+                    val amplitude = style.amplitude.coerceIn(0f, 1f)
+                    val aura = 1.35f - 0.75f * lightLevel
+                    if (timed) {
+                        drawKaraoke(font, layout, width, position, style, alpha, amplitude, aura, brightness)
+                    } else {
+                        drawHologram(font, layout.current, 0f, 0f, alpha, amplitude, style, aura, brightness = brightness)
+                    }
+                }
+            }
+        }
     }
 
-    /**
-     * Word-by-word reveal. Each character enters with a short scale pop - small, then slightly larger than final,
-     * then settling - and the prefix is already solid while the rest waits dim.
-     *
-     * The pop is computed from the word timings, not from a frame counter, so it looks the same at any frame rate.
-     */
+    /** The positions are cached, but the pop and highlight always follow the current audio time. */
     private fun WorldRenderEnvironment.drawKaraoke(
+        font: FontRenderer,
+        layout: WorldLyricsLayout,
+        width: Float,
+        positionMillis: Long,
         style: WorldLyricsStyle,
-        frame: LyricsFrame,
         alpha: Float,
         amplitude: Float,
         aura: Float,
+        brightness: Float,
     ) {
-        val line = frame.current
-        val words = line.words ?: return
-        val text = currentPlain
-        val font = FontManager.LYRICS_RENDERER
-        val fullWidth = font.getStringWidth(current, 1f)
-        val left = -fullWidth / 2f
-        val positionMillis = frame.positionMillis
-
-        var cursor = left
-        var consumed = 0
-        for (word in words) {
-            val piece = word.text
-            if (piece.isEmpty()) continue
-            val pieceWidth = font.getStringWidth(piece.asPlainText(), 1f)
-            val sung = word.timeMillis <= positionMillis
-
-            if (sung) {
-                val since = (positionMillis - word.timeMillis).coerceAtLeast(0L)
-                val pop = popScale(since)
-                val popAlpha = (alpha * min(1f, since / POP_RISE_MILLIS.toFloat())).coerceIn(0f, 1f)
-                // Grow around the word's own centre so the line does not shift while characters pop.
-                val center = cursor + pieceWidth / 2f
-                drawHologram(
-                    piece.asPlainText(),
-                    center,
-                    0f,
-                    popAlpha,
-                    amplitude,
-                    style,
-                    color = style.textColor,
-                    aura = aura,
-                    scale = pop,
-                    centered = true,
-                )
+        val left = -width / 2f
+        for (piece in layout.pieces) {
+            val center = left + piece.centerFromLeft
+            val since = positionMillis - piece.timeMillis
+            if (since >= 0L) {
+                val popAlpha = alpha * min(1f, since / POP_RISE_MILLIS.toFloat())
+                drawHologram(font, piece.text, center, 0f, popAlpha, amplitude, style, aura, scale = popScale(since),
+                    brightness = brightness)
             } else {
-                drawHologram(
-                    piece.asPlainText(),
-                    cursor,
-                    0f,
-                    alpha * 0.38f,
-                    amplitude * 0.35f,
-                    style,
-                    color = style.nextColor,
-                aura = aura,
-                )
+                drawHologram(font, piece.text, center, 0f, alpha * 0.38f, amplitude * 0.35f, style, aura,
+                    color = style.nextColor, brightness = brightness)
             }
-            cursor += pieceWidth
-            consumed += piece.length
-        }
-
-        // Anything the timings do not cover (trailing spaces, mismatched text) is drawn as the waiting rest.
-        if (consumed < text.length) {
-            drawHologram(
-                text.substring(consumed).asPlainText(),
-                cursor,
-                0f,
-                alpha * 0.38f,
-                amplitude * 0.35f,
-                style,
-                color = style.nextColor,
-                aura = aura,
-            )
         }
     }
 
@@ -334,18 +211,11 @@ class WorldLyricsRenderer {
         return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).let { it * it * it / 2f }
     }
 
-    /** Left edge that centres [text] on the billboard origin. */
-    private fun centeredLeft(text: Component): Float = -FontManager.LYRICS_RENDERER.getStringWidth(text, 1f) / 2f
-
-    /**
-     * One text layer of the hologram: a black drop shadow, a white aura, then the readable core.
-     *
-     * The aura is an enlarged copy drawn without depth testing, so it forms a halo around the glyphs; the shadow sits
-     * behind the glyphs and the core is drawn last, opaque and depth tested.
-     */
+    /** All layers share glyphs and the depth policy; only their placement, scale and color change. */
     private fun WorldRenderEnvironment.drawHologram(
-        text: Component,
-        x: Float,
+        font: FontRenderer,
+        text: WorldLyricText,
+        centerX: Float,
         y: Float,
         alpha: Float,
         amplitude: Float,
@@ -353,84 +223,19 @@ class WorldLyricsRenderer {
         aura: Float,
         color: Color4b = style.textColor,
         scale: Float = 1f,
-        centered: Boolean = false,
+        brightness: Float = 1f,
     ) {
-        if (alpha <= 0f) return
-        val width = FontManager.LYRICS_RENDERER.getStringWidth(text, scale)
-        val centerX = if (centered) x else x + width / 2f
-
-        // Drop shadow: offset down-right in screen space, wider as the aura grows.
-        drawText(
-            text,
-            centerX + SHADOW_OFFSET,
-            y + SHADOW_OFFSET,
-            style.shadowColor.alpha((alpha * style.shadowColor.a).toInt().coerceIn(0, 255)),
-            style,
-            depthTest = false,
-            scale = scale,
-            centered = true,
-        )
-
-        if (style.glow) {
-            val reach = GLOW_SCALE + amplitude * GLOW_AMPLITUDE_REACH
-            drawText(
-                text,
-                centerX,
-                y,
-                style.glowColor.alpha((alpha * (26f * aura + 30f * amplitude)).toInt().coerceIn(0, 255)),
-                style,
-                depthTest = false,
-                scale = scale * reach,
-                centered = true,
-            )
-            drawText(
-                text,
-                centerX,
-                y,
-                style.glowColor.alpha((alpha * (34f * aura + 46f * amplitude)).toInt().coerceIn(0, 255)),
-                style,
-                depthTest = false,
-                scale = scale * ((1f + reach) / 2f),
-                centered = true,
-            )
-        }
-
-        val alphaByte = (alpha * 255f).toInt().coerceIn(0, 255)
-        drawText(text, x, y, color.alpha(alphaByte), style, scale = scale, centered = centered)
-    }
-
-    private fun WorldRenderEnvironment.drawText(
-        text: Component,
-        x: Float,
-        y: Float,
-        color: Color4b,
-        style: WorldLyricsStyle,
-        depthTest: Boolean = style.depthTest,
-        scale: Float = 1f,
-        centered: Boolean = false,
-    ) {
-        if (color.isTransparent || text.string.isEmpty()) return
-        FontManager.LYRICS_RENDERER.draw(text) {
-            this.x = x
-            this.y = y
-            this.z = 0f
-            this.color = color
-            this.scale = scale
-            this.depthTest = depthTest
-            this.horizontalAnchor = if (centered) HorizontalAnchor.CENTER else HorizontalAnchor.START
+        if (!text.hasInk || alpha <= 0f) return
+        style.forEachTextPass(alpha, amplitude, aura, scale, color, brightness) { dx, dy, passScale, passColor, depth ->
+            val layer = if (dx == 0f && dy == 0f) this
+                else WorldRenderEnvironment(renderTarget, poseStack, camera, shadowBatch)
+            with(layer) {
+                font.drawPreparedWorldText(text.run, centerX + dx, y + dy, passScale, passColor, depth)
+            }
         }
     }
 
     private companion object {
-        /** Extra size of the outer aura. */
-        const val GLOW_SCALE = 1.06f
-
-        /** How much loudness widens the aura. */
-        const val GLOW_AMPLITUDE_REACH = 0.05f
-
-        /** Screen-space offset of the drop shadow, in the same units as the text. */
-        const val SHADOW_OFFSET = 0.9f * FontManager.LYRICS_FONT_SCALE
-
         /** A new character grows to this size... */
         const val POP_SCALE = 1.16f
 
@@ -439,9 +244,5 @@ class WorldLyricsRenderer {
 
         /** ...and is back to normal by then. */
         const val POP_SETTLE_MILLIS = 210L
-
-        /** Breathing room the glass card adds around the current line, in font units. */
-        const val GLASS_PAD_X = 8f * FontManager.LYRICS_FONT_SCALE
-        const val GLASS_PAD_Y = 6f * FontManager.LYRICS_FONT_SCALE
     }
 }

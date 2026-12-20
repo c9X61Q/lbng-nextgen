@@ -15,10 +15,22 @@ import com.google.gson.JsonParser
 import net.ccbluex.liquidbounce.features.music.lyrics.LrcParser
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricTimeline
 import net.ccbluex.liquidbounce.features.music.lyrics.YrcParser
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 // One function per response shape: each is a distinct, single-purpose mapping.
 @Suppress("TooManyFunctions")
 object NetEaseResponseParser {
+
+    internal fun cover(source: String, id: Long): String? {
+        val root = parse(source)
+        requireSuccess(root)
+        val song = root.getAsJsonArray("songs")?.firstOrNull()?.asJsonObject ?: return null
+        if (song.get("id")?.asLong != id) return null
+        val album = song.path("album") ?: song.path("al") ?: return null
+        val url = album.get("picUrl")?.takeUnless { it.isJsonNull }?.asString?.toHttpUrlOrNull() ?: return null
+        if (!url.host.endsWith(".music.126.net") || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return url.newBuilder().scheme("https").port(443).query("param=400y400").build().toString()
+    }
 
     fun search(source: String): List<MusicTrack> {
         val root = parse(source)
@@ -58,10 +70,9 @@ object NetEaseResponseParser {
     fun lyrics(source: String): LyricTimeline {
         val root = parse(source)
         requireSuccess(root)
-        val wordByWord = root.path("yrc")?.get("lyric")?.asString.orEmpty()
-        val original = root.path("lrc")?.get("lyric")?.asString.orEmpty()
-        val translated = root.path("ytlrc")?.get("lyric")?.asString.orEmpty()
-            .ifBlank { root.path("tlyric")?.get("lyric")?.asString.orEmpty() }
+        val wordByWord = root.lyricText("yrc")
+        val original = root.lyricText("lrc")
+        val translated = root.lyricText("ytlrc").ifBlank { root.lyricText("tlyric") }
 
         // Word-by-word when the service has it, the plain line otherwise: the renderer only highlights what it
         // actually knows the timing of.
@@ -200,6 +211,10 @@ object NetEaseResponseParser {
             else -> null
         }
     }
+
+    /** Optional lyric fields can be null or have an unexpected shape without invalidating the other formats. */
+    private fun JsonObject.lyricText(name: String): String =
+        path(name)?.get("lyric")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
 
     private fun JsonObject.path(name: String): JsonObject? =
         get(name)?.takeIf { it.isJsonObject }?.asJsonObject

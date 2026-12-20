@@ -16,6 +16,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class MusicQueueTest {
+    @Test
+    fun `removing a playing song does not skip its successor`() {
+        val queue = queue(1, 2, 3, 4)
+        queue.jumpTo(1)
+        queue.removeAt(1)
+        assertEquals(3L, queue.next(auto = true)?.id)
+        assertEquals(4L, queue.next(auto = true)?.id)
+    }
+
+    @Test
+    fun `explicit selection after removal cancels pending successor`() {
+        val queue = queue(1, 2, 3)
+        queue.removeAt(0)
+        queue.jumpTo(0)
+        assertEquals(3L, queue.next(auto = false)?.id)
+    }
+
 
     private fun track(id: Long) = MusicTrack(id, "Track $id", listOf("Artist"), "Album", 180_000)
 

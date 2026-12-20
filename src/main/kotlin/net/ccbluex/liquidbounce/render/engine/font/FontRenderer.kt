@@ -18,7 +18,9 @@
  */
 package net.ccbluex.liquidbounce.render.engine.font
 
+import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.objects.ObjectArrayList
+import net.ccbluex.liquidbounce.features.module.modules.misc.nameprotect.sanitizeForeignInput
 import net.ccbluex.liquidbounce.render.AbstractFontRenderer
 import net.ccbluex.liquidbounce.render.ClientRenderPipelines
 import net.ccbluex.liquidbounce.render.FontFace
@@ -33,6 +35,7 @@ import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.gui.element.TextRunGuiElementRenderState
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import net.minecraft.util.ARGB
 import net.minecraft.util.FormattedCharSequence
 import java.awt.Font
@@ -94,6 +97,53 @@ class FontRenderer(
         text: FormattedCharSequence,
         parameters: DrawParameters,
     ): Float = commonDraw(text, parameters)
+
+    /** Reusable run owned by a world lyric layout, never by the general font drawing path. */
+    internal class WorldTextRun {
+        internal val text = RecyclingProcessedText(LongArrayList())
+        internal val glyphs = ObjectArrayList<GlyphDescriptor>()
+        internal var sequence: FormattedCharSequence? = null
+        internal var obfuscated = false
+        internal var width = 0f
+    }
+
+    /** Resolves the current atlas once for all passes. Do not use the prepared glyphs in a later frame. */
+    internal fun prepareWorldText(component: Component, run: WorldTextRun): Float {
+        val sequence = component.sanitizeForeignInput()
+        if (run.sequence !== sequence || run.obfuscated) {
+            run.sequence = sequence
+            // An ARGB of zero is a marker for a glyph whose color comes from the paint pass, not the text.
+            run.text.reset(Color4b.TRANSPARENT)
+            sequence.accept(run.text)
+            run.obfuscated = false
+            run.text.forEach { if (it.obfuscated) run.obfuscated = true }
+        }
+        // Revisit atlas entries every frame. New dynamic glyphs can replace fallbacks, and lookups keep them warm.
+        run.width = getStringWidth(resolveGlyphs(run.text, run.glyphs), shadow = false)
+        return run.width
+    }
+
+    context(ctx: WorldRenderEnvironment)
+    internal fun drawPreparedWorldText(
+        run: WorldTextRun,
+        centerX: Float,
+        y: Float,
+        scale: Float,
+        color: Color4b,
+        depthTest: Boolean,
+    ) {
+        if (color.isTransparent) return
+        drawInternal(
+            run.text, run.glyphs,
+            posX = centerX - run.width * scale / 2f,
+            posY = y,
+            posZ = 0.001f,
+            scale = scale,
+            overrideColor = null,
+            depthTest = depthTest,
+            defaultArgb = color.argb,
+        )
+    }
 
     @Suppress("CognitiveComplexMethod")
     context(ctx: Any)
@@ -165,6 +215,7 @@ class FontRenderer(
         scale: Float,
         overrideColor: Color4b?,
         depthTest: Boolean,
+        defaultArgb: Int = 0,
     ) {
         if (text.chars.isEmpty()) {
             return
@@ -212,7 +263,7 @@ class FontRenderer(
         text.forEachIndexed { charIdx, processedChar ->
             val glyph = glyphs[charIdx]
             val style = processedChar.style
-            val charColor = overrideArgb ?: processedChar.color
+            val charColor = overrideArgb ?: if (processedChar.color != 0) processedChar.color else defaultArgb
 
             // A new run ends the previous one at this character's left edge.
             if (style != runStyle || charColor != runColor) {
@@ -285,8 +336,10 @@ class FontRenderer(
      *
      * The returned list is reused, so it is only valid until the next call.
      */
-    private fun resolveGlyphs(text: RecyclingProcessedText): ObjectArrayList<GlyphDescriptor> {
-        val glyphs = this.resolvedGlyphs
+    private fun resolveGlyphs(
+        text: RecyclingProcessedText,
+        glyphs: ObjectArrayList<GlyphDescriptor> = resolvedGlyphs,
+    ): ObjectArrayList<GlyphDescriptor> {
 
         glyphs.clear()
         glyphs.ensureCapacity(text.chars.size)

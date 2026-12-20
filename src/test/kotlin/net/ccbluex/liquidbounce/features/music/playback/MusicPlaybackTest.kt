@@ -108,6 +108,47 @@ class MusicPlaybackTest {
     }
 
     @Test
+    fun `dragging back to the beginning uses the live playhead`() {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        playback.play("test:track", durationMillis = 120_000)
+        backend.listener.onStarted(null)
+        backend.position = 12_000
+
+        assertEquals(true, playback.seekTo(0))
+        assertEquals(0L, playback.snapshot.positionMillis)
+        assertEquals(false, playback.seekTo(0))
+    }
+
+    @Test
+    fun `a previously sought position is reachable again after audio advances`() {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        playback.play("test:track", durationMillis = 120_000)
+        backend.listener.onStarted(null)
+        assertEquals(true, playback.seekTo(30_000))
+        backend.position = 44_000
+
+        assertEquals(true, playback.seekTo(30_000))
+        assertEquals(30_000L, playback.snapshot.positionMillis)
+    }
+
+    @Test
+    fun `dragging while paused stays paused when the backend reopens the stream`() {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        playback.play("test:track", durationMillis = 120_000)
+        backend.listener.onStarted(null)
+        backend.position = 19_000
+        playback.pause()
+
+        assertEquals(true, playback.seekTo(75_000))
+        backend.listener.onStarted(null)
+        assertEquals(PlaybackStatus.PAUSED, playback.snapshot.status)
+        assertEquals(75_000L, playback.snapshot.positionMillis)
+    }
+
+    @Test
     fun `seeking is refused when there is nothing to seek in`() {
         val playback = MusicPlayback(FakeAudioBackend())
 

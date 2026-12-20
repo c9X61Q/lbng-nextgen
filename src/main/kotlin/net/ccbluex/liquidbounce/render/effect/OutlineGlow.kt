@@ -21,6 +21,8 @@ package net.ccbluex.liquidbounce.render.effect
 
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder
 import com.mojang.blaze3d.pipeline.RenderTarget
+import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.renderpearl.api.textures.FilterMode
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
 import com.mojang.renderpearl.api.pipeline.ColorTargetState
@@ -32,6 +34,9 @@ import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.config.types.group.Mode
 import net.ccbluex.liquidbounce.config.types.group.ModeValueGroup
 import net.ccbluex.liquidbounce.render.ClientShaders
+import net.ccbluex.liquidbounce.render.ClientRenderPipelines
+import net.ccbluex.liquidbounce.render.createRenderPass
+import net.ccbluex.liquidbounce.render.setPipeline
 import net.ccbluex.liquidbounce.render.engine.LazyRenderTargetHolder
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.minecraft.client.renderer.LevelTargetBundle
@@ -82,6 +87,7 @@ object OutlineGlow {
     private var stylesChanged = false
 
     private val meshes = LazyRenderTargetHolder("Glow meshes", useDepth = false)
+    private val vanillaText = LazyRenderTargetHolder("Glowing world text", useDepth = false)
 
     fun styles(mode: Mode): ModeValueGroup<ShaderStyle> {
         check(owners.size < TAG_BITS) { "No tag left for ${mode.name}" }
@@ -144,6 +150,20 @@ object OutlineGlow {
             ?: mc.shaderManager.getPostChain(VANILLA, setOf(OUTLINE))
         chain?.let { process(it, target) }
         target.blitAndBlendToTexture(scene.colorTextureView!!, scene.depthTextureView!!)
+    }
+
+    /** Preserve scene occlusion without writing the text mask into the level's depth buffer. */
+    internal fun drawVanillaText(scene: RenderTarget, draw: (RenderTarget) -> Boolean) {
+        val chain = mc.shaderManager.getPostChain(VANILLA, setOf(OUTLINE)) ?: return
+        val target = vanillaText.initAndGet(scene.width, scene.height)
+        if (!draw(target)) return
+        process(chain, target)
+        scene.createRenderPass({ "World text glow" }, useDepthAttachment = false).use { pass ->
+            pass.setPipeline(ClientRenderPipelines.WorldTextGlow)
+            val sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST)
+            pass.setUniform("texture0", target.colorTextureView, sampler)
+            pass.draw(3, 1, 0, 0)
+        }
     }
 
     private fun process(chain: PostChain, target: RenderTarget) {

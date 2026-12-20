@@ -24,6 +24,7 @@ final class TellyBridgePlanner {
     private static final double EPSILON = 1.0E-5;
     private static final double FOOTING_DEPTH = 0.08;
     private static final double CORNER_MARGIN = 0.72;
+    private static final float FORWARD_PITCH = 20.0f;
     private static final double[] FACE_SAMPLES = {0.06, 0.25, 0.5, 0.75, 0.94};
     private static final double REARWARD_AIM_COST = 16000;
 
@@ -52,13 +53,20 @@ final class TellyBridgePlanner {
             Vec3 previousStep = run.landingMotion;
             support = findFooting(player, body.move(-previousStep.x, 0, -previousStep.z));
         }
+        int floorY = support != null ? support.getY() : Integer.MIN_VALUE;
+        if (floorY == Integer.MIN_VALUE && player.onGround()) {
+            // Vanilla can report ground on the tick its box grazes the bridge edge, while findFooting
+            // already sees no solid block under the current box. Recover the floor from the foot height
+            // instead of losing the takeoff opportunity.
+            floorY = Mth.floor(player.getBoundingBox().minY - EPSILON) - 1;
+        }
         resetRun();
-        if (support == null || !canBuild || direction.horizontalDistanceSqr() < EPSILON
+        if (floorY == Integer.MIN_VALUE || !canBuild || direction.horizontalDistanceSqr() < EPSILON
             || !runsOutOfFooting(player, direction)) {
             return false;
         }
 
-        run = new Run(support.getY());
+        run = new Run(floorY);
         travel = direction;
         return true;
     }
@@ -77,6 +85,32 @@ final class TellyBridgePlanner {
             return false;
         }
         return findFooting(player, player.getBoundingBox()) != null && runsOutOfFooting(player, direction);
+    }
+
+    boolean beginRecovery(LocalPlayer player, Vec3 direction, int floorY) {
+        if (player.isPassenger() || player.getAbilities().flying || player.isInWater()
+            || player.isFallFlying() || direction.horizontalDistanceSqr() < EPSILON) {
+            reset();
+            return false;
+        }
+        run = new Run(floorY);
+        travel = direction;
+        aimedTarget = null;
+        return true;
+    }
+
+    void trackTravel(Vec3 direction) {
+        if (direction.horizontalDistanceSqr() > EPSILON) {
+            travel = direction;
+        }
+    }
+
+    @Nullable Rotation forwardAim() {
+        if (travel.horizontalDistanceSqr() <= EPSILON) {
+            return null;
+        }
+        Rotation forward = Rotation.fromRotationVec(travel);
+        return new Rotation(Mth.wrapDegrees(forward.yaw()), FORWARD_PITCH, false);
     }
 
     public @Nullable BlockPlacementTarget findTarget(LocalPlayer player, @Nullable Rotation previousLook) {

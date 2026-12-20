@@ -37,7 +37,6 @@ import net.ccbluex.liquidbounce.features.blink.esp.BlinkEspNone
 import net.ccbluex.liquidbounce.features.blink.esp.BlinkEspWireframe
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
-import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleKnockbackDelay
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.KillAuraRequirements
 import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.mode.VelocityReduce
 import net.ccbluex.liquidbounce.utils.client.Chronometer
@@ -111,7 +110,7 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
             return@handler
         }
 
-        if (VelocityReduce.ownsIncomingBlinkQueue || ModuleKnockbackDelay.INSTANCE.ownsIncomingBlinkQueue()) {
+        if (VelocityReduce.ownsIncomingBlinkQueue) {
             return@handler
         }
 
@@ -200,7 +199,7 @@ object ModuleBacktrack : ClientModule("Backtrack", ModuleCategories.COMBAT) {
             return@handler
         }
 
-        if (VelocityReduce.ownsIncomingBlinkQueue || ModuleKnockbackDelay.INSTANCE.ownsIncomingBlinkQueue()) {
+        if (VelocityReduce.ownsIncomingBlinkQueue) {
             return@handler
         }
 

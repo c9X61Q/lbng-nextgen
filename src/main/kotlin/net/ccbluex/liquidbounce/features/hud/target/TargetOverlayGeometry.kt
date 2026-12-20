@@ -10,48 +10,78 @@
  */
 package net.ccbluex.liquidbounce.features.hud.target
 
+import java.util.regex.Pattern
+import kotlin.math.round
+
 internal object TargetOverlayGeometry {
+    // Keep saved Size values intact: 0.20 is the design size, with no dead section of the slider.
+    fun scaleOf(size: Float) = 0.75f + 1.25f * size
 
-    /**
-     * How far the whole plate is scaled, per unit of the `Size` setting.
-     *
-     * The setting is a fraction of the plate the overlays were designed at rather than a raw multiplier, because a raw
-     * `0.20` would draw 1.8 pixel text that nobody can read. At this factor the default `0.20` draws half the design
-     * plate - a small tag over the head - and the top of the slider `0.60` reaches one and a half times it, which still
-     * covers the full size the old `0.6 - 1.6` range offered.
-     */
-    const val SIZE_REFERENCE = 2.5f
+    const val CARD_ENTER_OFFSET = 4f
+    const val CARD_SHADOW_OFFSET = 1.5f
 
-    /** Plate scale for a `Size` setting value. */
-    fun scaleOf(size: Float): Float = size * SIZE_REFERENCE
-
-    fun nameTag(requestedScale: Float, viewportWidth: Float, viewportHeight: Float): NameTagLayout {
-        val scale = minOf(requestedScale, viewportWidth * 0.9f / 120f, viewportHeight * 0.5f / 60f)
-            .coerceAtLeast(0.01f)
-        return NameTagLayout(
-            scale = scale,
-            width = 120f * scale,
-            height = 60f * scale,
-            faceX = 7.5f * scale,
-            faceY = 7.5f * scale,
-            faceSize = 45f * scale,
-            contentX = 64f * scale,
-            contentWidth = 52f * scale,
-            rowHeight = 20f * scale,
+    fun card(
+        viewportWidth: Int, viewportHeight: Int, requestedScale: Float, titleWidth: Float,
+        face: Boolean, health: Boolean,
+    ): TargetCard? {
+        val left = round(viewportWidth / 2f) + 16f
+        val top = round(viewportHeight / 2f) + 16f
+        val availableWidth = viewportWidth - left - 4f
+        val availableHeight = viewportHeight - top - 4f
+        val height = when {
+            health -> 42f
+            face -> 38f
+            else -> 32f
+        }
+        val textInset = if (face) 41f else 8f
+        val padding = textInset + 8f
+        val scale = minOf(
+            requestedScale,
+            availableWidth / (padding + 61f),
+            availableHeight / (height + CARD_ENTER_OFFSET + CARD_SHADOW_OFFSET),
         )
+        if (scale < 0.5f) return null
+
+        val contentWidth = (titleWidth / requestedScale * scale)
+            .coerceIn(61f * scale, 116f * scale).coerceAtMost(availableWidth - padding * scale)
+        return TargetCard(left, top, padding * scale + contentWidth, height * scale,
+            left + textInset * scale, contentWidth, scale)
     }
 
-    fun centeredTop(screenY: Float, height: Float): Float = screenY - height / 2f
+    fun tag(x: Float, anchorY: Float, width: Float, scale: Float): TagBounds {
+        val height = 17f * scale
+        return TagBounds(round(x - width / 2f), round(anchorY - height - 3f * scale), width, height)
+    }
+
+    private val grapheme = Pattern.compile("\\X")
+
+    /** Measure logarithmically without splitting a user-perceived character at the ellipsis. */
+    fun fit(text: String, maxWidth: Float, measure: (String) -> Float): String {
+        if (measure(text) <= maxWidth) return text
+        if (measure("…") > maxWidth) return ""
+        val boundaries = IntArray(text.length + 1)
+        val matcher = grapheme.matcher(text)
+        var high = 0
+        while (matcher.find()) {
+            boundaries[++high] = matcher.end()
+        }
+        var low = 0
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            val candidate = text.substring(0, boundaries[middle]) + "…"
+            if (measure(candidate) <= maxWidth) low = middle else high = middle - 1
+        }
+        return text.substring(0, boundaries[low]) + "…"
+    }
 }
 
-internal data class NameTagLayout(
-    val scale: Float,
-    val width: Float,
-    val height: Float,
-    val faceX: Float,
-    val faceY: Float,
-    val faceSize: Float,
-    val contentX: Float,
-    val contentWidth: Float,
-    val rowHeight: Float,
+internal data class TargetCard(
+    val x: Float, val y: Float, val width: Float, val height: Float,
+    val textX: Float, val textWidth: Float, val scale: Float,
 )
+
+internal data class TagBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
+    fun overlaps(other: TagBounds): Boolean =
+        x < other.x + other.width + 2f && x + width + 2f > other.x &&
+            y < other.y + other.height + 2f && y + height + 2f > other.y
+}

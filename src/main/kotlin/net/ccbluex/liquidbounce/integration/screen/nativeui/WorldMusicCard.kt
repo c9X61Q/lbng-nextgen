@@ -14,7 +14,6 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
 import net.ccbluex.liquidbounce.features.music.MusicController
 import net.ccbluex.liquidbounce.features.music.MusicSnapshot
 import net.ccbluex.liquidbounce.features.music.MusicTrack
-import net.ccbluex.liquidbounce.features.music.PlaybackMode
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricsEngine
 import net.ccbluex.liquidbounce.features.music.playback.PlaybackStatus
 import kotlin.math.sin
@@ -84,7 +83,7 @@ internal object WorldMusicCard {
             MusicCardTarget.Previous -> MusicController.previous()
             MusicCardTarget.Toggle -> MusicController.togglePause()
             MusicCardTarget.Next -> MusicController.next()
-            MusicCardTarget.Mode -> MusicController.setMode(nextMode(MusicController.snapshot.mode))
+            MusicCardTarget.Mode -> ModuleMusic.playbackMode.set(ModuleMusic.playbackMode.get().next())
             is MusicCardTarget.Seek -> {
                 val duration = MusicController.snapshot.track?.durationMillis ?: return
                 MusicController.seekTo((duration * target.fraction).toLong())
@@ -93,10 +92,6 @@ internal object WorldMusicCard {
         }
     }
 
-    private fun nextMode(mode: PlaybackMode): PlaybackMode {
-        val modes = PlaybackMode.entries
-        return modes[(mode.ordinal + 1) % modes.size]
-    }
 }
 
 /** Shared layout of the music card, so the hit test and the painter cannot drift apart. */
