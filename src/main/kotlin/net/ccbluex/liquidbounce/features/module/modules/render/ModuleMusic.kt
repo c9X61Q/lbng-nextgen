@@ -16,6 +16,8 @@ import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
 import net.ccbluex.liquidbounce.event.events.WorldRenderEvent
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
 import net.ccbluex.liquidbounce.event.handler
+import net.ccbluex.liquidbounce.features.hud.ClientHudElement
+import net.ccbluex.liquidbounce.features.hud.HudBounds
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.config.types.list.Tagged
@@ -25,12 +27,13 @@ import net.ccbluex.liquidbounce.features.music.PlaybackMode
 import net.ccbluex.liquidbounce.features.music.VanillaMusicSuppression
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricsEngine
 import net.ccbluex.liquidbounce.features.music.lyrics.ScreenLyricsDock
-import net.ccbluex.liquidbounce.features.music.lyrics.FloatingLyrics
+import net.ccbluex.liquidbounce.features.music.lyrics.LyricPlacement
+import net.ccbluex.liquidbounce.features.music.lyrics.LyricTracking
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricView
+import net.ccbluex.liquidbounce.features.music.lyrics.WorldLyricsTracker
 import net.ccbluex.liquidbounce.utils.raytracing.hasLineOfSight
 import net.ccbluex.liquidbounce.utils.math.toRadians
 import kotlin.math.tan
-import kotlin.random.Random
 import org.joml.Quaternionf
 import net.ccbluex.liquidbounce.features.music.lyrics.WorldLyricsRenderer
 import net.ccbluex.liquidbounce.features.music.lyrics.WorldLyricsStyle
@@ -43,7 +46,7 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.phys.Vec3
 
 object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = listOf("NetEaseCloudMusic")) {
-    private val hologram = FloatingLyrics()
+    private val hologram = WorldLyricsTracker()
     internal val worldLyrics = boolean("WorldLyrics", true).onChanged { hologram.clear() }
 
     /** Word-by-word reveal: each newly sung character pops, as the lyric data allows. */
@@ -51,7 +54,17 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
 
     internal val lyricsSide = enumChoice("ScatterSide", LyricsSide.RANDOM).onChanged { hologram.clear() }
 
-    internal val distance = float("Distance", 6f, 2f..16f, "m").onChanged { hologram.clear() }
+    internal val placement = enumChoice("LyricPlacement", LyricPlacement.DYNAMIC).onChanged { hologram.clear() }
+    internal val distance = float("Distance", 7.5f, 2f..16f, "m").onChanged { hologram.clear() }
+    private val followSpeed by float("FollowSpeed", 0.65f, 0.1f..1f)
+    private val inertia by float("Inertia", 0.35f, 0f..1f)
+    private val viewMargin by int("ViewMargin", 15, 5..25, "%")
+    private val prediction by boolean("MotionPrediction", true)
+    private val faceCamera by boolean("FaceCamera", true)
+    private val releaseOnEnd by boolean("ReleaseOnEnd", true)
+    private val lingerTime = int("LingerTime", 2000, 0..5000, "ms").onChanged { hologram.clear() }
+    private val avoidCrosshair by boolean("AvoidCrosshair", true)
+    private val avoidHud by boolean("AvoidHUD", true)
 
     /** What a finished track does; the player's own button writes the same value. */
     internal val playbackMode = enumChoice("PlaybackMode", PlaybackMode.SEQUENTIAL)
@@ -129,33 +142,52 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
     @Suppress("unused")
     private val worldRenderHandler = handler<WorldRenderEvent> { event ->
         if (!worldLyrics.get() || mc.gui.screen() is NativeMusicScreen || mc.gui.screen() is SimpleClickGuiScreen) return@handler
-        val snapshot = MusicController.snapshot
+        drawWorldLyrics(event, MusicController.snapshot)
+    }
+
+    internal fun drawWorldLyrics(event: WorldRenderEvent, snapshot: MusicSnapshot) {
         if (snapshot.track == null) {
             hologram.clear()
-            return@handler
+            return
         }
         val position = LyricsEngine.shiftedPosition(snapshot.playback.positionMillis, lyricsOffset.get().toLong())
         val camera = event.camera
         val eye = camera.position()
         val trackEnd = snapshot.playback.durationMillis.takeIf { it > 0L }
-        val cues = hologram.update(snapshot.lyrics, position, trackEnd) { active ->
-            val tangent = tan(camera.fov.toRadians().toDouble() / 2.0).coerceIn(0.01, 4.0)
-            val view = LyricView(eye, Vec3(camera.forwardVector()), Vec3(camera.leftVector()).scale(-1.0),
-                Vec3(camera.upVector()), tangent, mc.window.width.toDouble() / mc.window.height.coerceAtLeast(1))
-            val limit = minOf(distance.get(), maximumRenderDistance * 0.72f).toDouble()
-            view.pick(limit, lyricsSide.get().sign, Random.Default) { point ->
-                hasLineOfSight(eye, point, player) && active.none {
-                    it.point.center.distanceToSqr(point) < it.point.distance * it.point.distance * 0.045
-                }
-            }?.copy(rotation = Quaternionf(camera.rotation()))
+        val tangent = tan(camera.fov.toRadians().toDouble() / 2.0).coerceIn(0.01, 4.0)
+        val view = LyricView(eye, Vec3(camera.forwardVector()), Vec3(camera.leftVector()).scale(-1.0),
+            Vec3(camera.upVector()), tangent, mc.window.width.toDouble() / mc.window.height.coerceAtLeast(1),
+            Quaternionf(camera.rotation()))
+        val settings = LyricTracking(
+            placement = placement.get(), distance = minOf(distance.get(), maximumRenderDistance * 0.72f).toDouble(),
+            side = lyricsSide.get().sign, speed = followSpeed.toDouble(), inertia = inertia.toDouble(),
+            margin = viewMargin / 100.0, predict = prediction, faceCamera = faceCamera, release = releaseOnEnd,
+            lingerMillis = lingerTime.get().toLong(), avoidCrosshair = avoidCrosshair, scale = worldScale,
+        )
+        val cues = hologram.update(snapshot.lyrics, position, trackEnd, view, settings, System.nanoTime(),
+            ::overlapsHud) { point ->
+            !depthTest.get() || hasLineOfSight(eye, point, player)
         }
-        if (cues.isEmpty()) return@handler
+        if (cues.isEmpty()) return
         val maxDistance = maximumRenderDistance * maximumRenderDistance
         val visible = cues.filter { eye.distanceToSqr(it.point.center) < maxDistance }
         lyricsRenderer.renderFloating(event.environment, visible, position, WorldLyricsStyle(
             karaoke = karaoke.get(), scale = worldScale, glow = glow.get(), depthTest = depthTest.get(),
             amplitude = snapshot.playback.amplitude,
         ))
+    }
+
+    private fun overlapsHud(x: Double, y: Double, halfWidth: Double, halfHeight: Double): Boolean {
+        if (!avoidHud || mc.gui.hud.isHidden) return false
+        val width = mc.window.guiScaledWidth.toFloat()
+        val height = mc.window.guiScaledHeight.toFloat()
+        fun intersects(bounds: HudBounds) =
+            (1 + x - halfWidth) * width / 2 < bounds.right && (1 + x + halfWidth) * width / 2 > bounds.left &&
+                (1 - y - halfHeight) * height / 2 < bounds.bottom && (1 - y + halfHeight) * height / 2 > bounds.top
+        if (ModuleTargetHud.visibleBounds?.let(::intersects) == true) return true
+        return ModuleHud.isVisible && ClientHudElement.entries.any {
+            ModuleHud.isDisplayed(it) && intersects(it.bounds(width, height))
+        }
     }
 
     @Suppress("unused")

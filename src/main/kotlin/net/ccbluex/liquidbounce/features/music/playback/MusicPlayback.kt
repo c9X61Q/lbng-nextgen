@@ -10,6 +10,16 @@
  */
 package net.ccbluex.liquidbounce.features.music.playback
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import net.ccbluex.liquidbounce.features.music.ResolvedAudio
+import java.io.IOException
+
 interface AudioBackend {
     fun play(url: String, listener: Listener)
     fun pause()
@@ -61,6 +71,7 @@ data class PlaybackSnapshot(
 class MusicPlayback(private val backend: AudioBackend) {
     private val lock = Any()
     private var generation = 0L
+    private var loading: Job? = null
     @Volatile
     private var state = PlaybackSnapshot()
 
@@ -83,19 +94,58 @@ class MusicPlayback(private val backend: AudioBackend) {
             }
         }
 
-    fun play(url: String, durationMillis: Long = 0L) {
-        val currentGeneration = synchronized(lock) {
-            generation++
-            backend.stop()
-            state = state.copy(
-                status = PlaybackStatus.LOADING,
-                positionMillis = 0L,
-                durationMillis = durationMillis.coerceAtLeast(0L),
-                error = null,
-            )
-            generation
+    private fun prepare(durationMillis: Long): Long {
+        generation++
+        loading?.cancel()
+        loading = null
+        backend.stop()
+        state = PlaybackSnapshot(PlaybackStatus.LOADING, durationMillis = durationMillis.coerceAtLeast(0L),
+            volume = state.volume)
+        return generation
+    }
+
+    fun play(url: String, durationMillis: Long = 0L) = synchronized(lock) {
+        val token = prepare(durationMillis)
+        backend.play(url, GenerationListener(token))
+    }
+
+    /** Resolve a fresh URL once more on transient failure, but never replay a song already heard. */
+    internal fun load(scope: CoroutineScope, durationMillis: Long, resolve: suspend () -> ResolvedAudio) {
+        synchronized(lock) {
+            var token = prepare(durationMillis)
+            loading = scope.launch {
+                repeat(2) { attempt ->
+                    try {
+                        withTimeoutOrNull(15_000L) { startResolved(token, resolve()) }
+                            ?: throw IOException("Audio startup timed out")
+                        return@launch
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        synchronized(lock) {
+                            if (token != generation || state.status != PlaybackStatus.LOADING) return@launch
+                            token = ++generation
+                            backend.stop()
+                            if (attempt > 0 || failure !is IOException) {
+                                state = state.copy(status = PlaybackStatus.ERROR, error = failure.message)
+                                return@launch
+                            }
+                        }
+                        delay(300)
+                    }
+                }
+            }
         }
-        backend.play(url, GenerationListener(currentGeneration))
+    }
+
+    private suspend fun startResolved(token: Long, audio: ResolvedAudio) {
+        val started = CompletableDeferred<Unit>()
+        synchronized(lock) {
+            if (token != generation) return
+            audio.durationMillis?.takeIf { it > 0 }?.let { state = state.copy(durationMillis = it) }
+            backend.play(audio.url, GenerationListener(token, started))
+        }
+        started.await()
     }
 
     fun pause() {
@@ -117,6 +167,8 @@ class MusicPlayback(private val backend: AudioBackend) {
     fun stop() {
         synchronized(lock) {
             generation++
+            loading?.cancel()
+            loading = null
             backend.stop()
             state = PlaybackStatus.IDLE.let { state.copy(status = it, positionMillis = 0L, error = null) }
         }
@@ -147,10 +199,13 @@ class MusicPlayback(private val backend: AudioBackend) {
         true
     }
 
-    private inner class GenerationListener(private val expectedGeneration: Long) : AudioBackend.Listener {
+    private inner class GenerationListener(
+        private val expectedGeneration: Long,
+        private val started: CompletableDeferred<Unit>? = null,
+    ) : AudioBackend.Listener {
         override fun onStarted(durationMillis: Long?) {
             updateIfCurrent { current ->
-                if (current.status == PlaybackStatus.LOADING) {
+                if (current.status == PlaybackStatus.LOADING && (started == null || started.complete(Unit))) {
                     current.copy(
                         status = PlaybackStatus.PLAYING,
                         durationMillis = durationMillis ?: current.durationMillis,
@@ -163,11 +218,17 @@ class MusicPlayback(private val backend: AudioBackend) {
 
         override fun onFinished() {
             val becameEnded = synchronized(lock) {
-                if (expectedGeneration != generation || state.status == PlaybackStatus.ENDED) {
-                    false
-                } else {
-                    state = state.copy(status = PlaybackStatus.ENDED, positionMillis = state.durationMillis)
-                    true
+                if (expectedGeneration != generation) return
+                when (state.status) {
+                    PlaybackStatus.LOADING -> {
+                        onError("Audio stream contained no playable frames")
+                        false
+                    }
+                    PlaybackStatus.PLAYING, PlaybackStatus.PAUSED -> {
+                        state = state.copy(status = PlaybackStatus.ENDED, positionMillis = state.durationMillis)
+                        true
+                    }
+                    else -> false
                 }
             }
             // Outside the lock: the owner's handler starts the next track, which stops this backend.
@@ -175,7 +236,16 @@ class MusicPlayback(private val backend: AudioBackend) {
         }
 
         override fun onError(message: String) {
-            updateIfCurrent { current -> current.copy(status = PlaybackStatus.ERROR, error = message) }
+            updateIfCurrent { current ->
+                when {
+                    current.status == PlaybackStatus.LOADING && started != null -> {
+                        started.completeExceptionally(IOException(message))
+                        current
+                    }
+                    current.status == PlaybackStatus.ENDED -> current
+                    else -> current.copy(status = PlaybackStatus.ERROR, error = message)
+                }
+            }
         }
 
         private fun updateIfCurrent(update: (PlaybackSnapshot) -> PlaybackSnapshot) {

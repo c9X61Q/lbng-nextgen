@@ -13,11 +13,12 @@ package net.ccbluex.liquidbounce.features.music
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import net.ccbluex.liquidbounce.config.ConfigSystem
-import net.ccbluex.liquidbounce.features.music.lyrics.LyricLine
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricTimeline
 import net.ccbluex.liquidbounce.features.music.playback.MusicPlayback
 import net.ccbluex.liquidbounce.features.music.playback.PlaybackSnapshot
@@ -49,6 +50,8 @@ object MusicController {
 
     @Volatile
     private var generation = 0L
+
+    private var lyricRequest: Job? = null
 
     @Volatile
     private var track: MusicTrack? = null
@@ -151,44 +154,24 @@ object MusicController {
         return result
     }
 
+    @Synchronized
     fun play(nextTrack: MusicTrack) {
-        val currentGeneration = synchronized(this) {
-            generation++
-            track = nextTrack
-            timeline = emptyTimeline
-            playback.stop()
-            generation
-        }
+        val currentGeneration = ++generation
+        lyricRequest?.cancel()
+        track = nextTrack
+        timeline = emptyTimeline
         val currentService = service
-        scope.launch {
-            try {
-                val audio = currentService.resolve(nextTrack.id)
-                val duration = audio.durationMillis?.takeIf { it > 0L } ?: nextTrack.durationMillis
-                synchronized(this@MusicController) {
-                    if (currentGeneration != generation) return@launch
-                    playback.play(audio.url, duration)
-                }
-                try {
-                    val lyrics = currentService.lyrics(nextTrack.id)
-                    synchronized(this@MusicController) {
-                        if (currentGeneration == generation) timeline = lyrics
-                    }
-                } catch (_: Exception) {
-                    // Audio remains usable when a track has no available lyric response.
-                }
-            } catch (exception: Exception) {
-                synchronized(this@MusicController) {
-                    if (currentGeneration == generation) {
-                        timeline = LyricTimeline(
-                            listOf(
-                                LyricLine(
-                                    0L,
-                                    exception.message ?: "Unable to load track",
-                                ),
-                            ),
-                        )
-                    }
-                }
+        playback.load(scope, nextTrack.durationMillis) { currentService.resolve(nextTrack.id) }
+        lyricRequest = scope.launch {
+            val lyrics = try {
+                currentService.lyrics(nextTrack.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            synchronized(this@MusicController) {
+                if (currentGeneration == generation) timeline = lyrics
             }
         }
     }
@@ -196,6 +179,7 @@ object MusicController {
     // ---- queue ----
 
     /** Adds a track to the end of the queue; if nothing is playing yet, it starts it. */
+    @Synchronized
     fun enqueue(item: MusicTrack) {
         activePlaylistId = null
         queue.enqueue(item)
@@ -206,6 +190,7 @@ object MusicController {
         }
     }
 
+    @Synchronized
     fun enqueueAll(items: List<MusicTrack>) {
         if (items.isEmpty()) return
         activePlaylistId = null
@@ -214,6 +199,7 @@ object MusicController {
     }
 
     /** Replaces the queue with [items] and starts at [startAt]; this is what playing a playlist does. */
+    @Synchronized
     fun replaceQueue(items: List<MusicTrack>, startAt: Int = 0) {
         activePlaylistId = null
         val selected = queue.replace(items, startAt)
@@ -225,19 +211,21 @@ object MusicController {
         }
     }
 
+    @Synchronized
     fun playQueueAt(index: Int) {
         val selected = queue.jumpTo(index) ?: return
-        activePlaylistId = null
         persistQueue()
         play(selected)
     }
 
+    @Synchronized
     fun removeQueueAt(index: Int) {
         activePlaylistId = null
         queue.removeAt(index)
         persistQueue()
     }
 
+    @Synchronized
     fun clearQueue() {
         activePlaylistId = null
         queue.clear()
@@ -245,12 +233,18 @@ object MusicController {
         persistQueue()
     }
 
+    @Synchronized
     fun next() {
-        queue.next(auto = false)?.let(::play)
+        val selected = queue.next(auto = false) ?: return
+        persistQueue()
+        play(selected)
     }
 
+    @Synchronized
     fun previous() {
-        queue.previous()?.let(::play)
+        val selected = queue.previous() ?: return
+        persistQueue()
+        play(selected)
     }
 
     fun setMode(mode: PlaybackMode) {
@@ -269,12 +263,24 @@ object MusicController {
     }
 
     /** Adds without duplicating the same track. When this list is playing, its queue grows with it. */
+    @Synchronized
     fun addToLocalPlaylist(id: Long, track: MusicTrack): Boolean {
         val added = localPlaylists.addTrack(id, track)
         if (!added) return false
         persistPlaylists()
         if (activePlaylistId == id) {
             queue.enqueue(track)
+            persistQueue()
+        }
+        return true
+    }
+
+    @Synchronized
+    fun removeFromLocalPlaylist(id: Long, trackId: Long): Boolean {
+        if (!localPlaylists.removeTrack(id, trackId)) return false
+        persistPlaylists()
+        if (activePlaylistId == id) {
+            queue.removeAt(queue.tracks.indexOfFirst { it.id == trackId })
             persistQueue()
         }
         return true
@@ -294,12 +300,13 @@ object MusicController {
         return true
     }
 
-    fun playLocalPlaylist(id: Long): LocalPlaylist? {
+    @Synchronized
+    fun playLocalPlaylist(id: Long, startAt: Int = 0): LocalPlaylist? {
         val playlist = localPlaylists.get(id) ?: return null
         if (playlist.tracks.isEmpty()) return null
         activePlaylistId = id
         queue.mode = playlist.mode
-        val selected = queue.replace(playlist.tracks)
+        val selected = queue.replace(playlist.tracks, startAt)
         persistQueue()
         if (selected != null) play(selected)
         return playlist
@@ -324,6 +331,8 @@ object MusicController {
     fun stop() {
         synchronized(this) {
             generation++
+            lyricRequest?.cancel()
+            lyricRequest = null
             playback.stop()
             track = null
             timeline = emptyTimeline
@@ -336,11 +345,15 @@ object MusicController {
         persistQueue()
         persistPlaylists()
         stop()
+        // Drain edits queued on the serial IO dispatcher before cancelling its scope.
+        runBlocking(saveDispatcher) { }
         scope.cancel()
     }
 
     /** The queue advanced after a track ended on its own; in `Sequential` at the end there is simply nothing to do. */
+    @Synchronized
     private fun advanceAfterEnd() {
+        if (playback.snapshot.status != PlaybackStatus.ENDED) return
         val next = queue.next(auto = true) ?: return
         persistQueue()
         play(next)

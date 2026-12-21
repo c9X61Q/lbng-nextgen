@@ -91,7 +91,7 @@ class NetEaseMusicService(
             .add("level", "standard")
             .add("encodeType", "mp3")
             .build()
-        return NetEaseResponseParser.playback(post("/api/song/enhance/player/url/v1", body))
+        return NetEaseResponseParser.playback(post(PLAYBACK_PATH, body))
     }
 
     override suspend fun account(): MusicAccount? =
@@ -222,6 +222,9 @@ class NetEaseMusicService(
         client.newCall(request).executeAsync().use { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
+                if (request.url.encodedPath == PLAYBACK_PATH && (response.code == 408 || response.code in 500..599)) {
+                    throw IOException("NetEase HTTP ${response.code}")
+                }
                 throw MusicServiceException("NetEase HTTP ${response.code}")
             }
             body
@@ -229,6 +232,8 @@ class NetEaseMusicService(
     }
 
     private companion object {
+        const val PLAYBACK_PATH = "/api/song/enhance/player/url/v1"
+
         /** Pins the desktop client the endpoints were written for; without it a login post is refused. */
         const val DESKTOP_CLIENT_COOKIE = "os=pc; appver=8.9.70"
 
