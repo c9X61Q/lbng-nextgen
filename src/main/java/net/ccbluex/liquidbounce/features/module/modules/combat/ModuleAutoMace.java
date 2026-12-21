@@ -131,6 +131,10 @@ public final class ModuleAutoMace extends ClientModule {
         });
     }
 
+    public boolean ownsHotbar() {
+        return getRunning() && heldSlot >= 0;
+    }
+
     private void enter(Phase next) {
         phase = next;
         ticks = 0;

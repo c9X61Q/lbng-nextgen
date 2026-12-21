@@ -550,6 +550,7 @@
   "liquidbounce.module.autoTrap.description": "自动点燃在你周围的敌人。",
   "liquidbounce.module.autoWalk.description": "自动行走：直线向前、绕过障碍物朝视线方向前进、前往目的地（也可用 .goto 设置）或跟随玩家（也可用 .follow 设置）。",
   "liquidbounce.module.autoWalk.messages.arrived": "已到达 %s，%s，%s。",
+  "liquidbounce.module.quickSwap.description": "攻击时按手持物品秒切快捷栏。未设置专属组合的物品使用「任意」规则。",
   "liquidbounce.module.autoWeapon.description": "自动切换到快捷栏中最好的武器。",
   "liquidbounce.module.autoWindCharge.description": "在按下跳跃键时自动用风弹加速跳跃。",
   "liquidbounce.module.avoidHazards.description": "防止你走进可能对你产生负面影响的方块。",

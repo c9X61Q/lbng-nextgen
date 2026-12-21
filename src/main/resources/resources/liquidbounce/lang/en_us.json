@@ -539,6 +539,7 @@
   "liquidbounce.module.autoTrap.description": "Automatically sets targets on fire or traps them in cobwebs.",
   "liquidbounce.module.autoWalk.description": "Automatically makes you walk: straight ahead, the way you are facing around obstacles, to a destination (also set with .goto), or after a player (also set with .follow).",
   "liquidbounce.module.autoWalk.messages.arrived": "Arrived at %s, %s, %s.",
+  "liquidbounce.module.quickSwap.description": "Swaps hotbar items during an attack. From Any applies when the held item has no rule.",
   "liquidbounce.module.autoWeapon.description": "Automatically selects the best weapon in your hotbar.",
   "liquidbounce.module.autoWindCharge.description": "Automatically boosts you using wind charges when holding jump.",
   "liquidbounce.module.avoidHazards.description": "Prevents you from walking into blocks that might affect you negatively.",
