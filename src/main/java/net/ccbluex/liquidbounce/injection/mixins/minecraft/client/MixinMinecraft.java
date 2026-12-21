@@ -21,6 +21,7 @@ package net.ccbluex.liquidbounce.injection.mixins.minecraft.client;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReceiver;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -33,6 +34,7 @@ import net.ccbluex.liquidbounce.event.TickLoopTaskExecutor;
 import net.ccbluex.liquidbounce.event.events.*;
 import net.ccbluex.liquidbounce.features.misc.SelfDestruct;
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleNoMissCooldown;
+import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleQuickSwap;
 import net.ccbluex.liquidbounce.features.module.modules.combat.autoclicker.ModuleAutoClicker;
 import net.ccbluex.liquidbounce.features.module.modules.combat.autoclicker.ModuleTriggerBot;
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.features.KillAuraAutoBlock;
@@ -74,6 +76,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.component.AttackRange;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -359,6 +362,12 @@ public abstract class MixinMinecraft {
         target = "Lnet/minecraft/client/Minecraft;missTime:I", ordinal = 1, opcode = Opcodes.PUTFIELD))
     private boolean disableAttackCooldown(Minecraft instance, int value) {
         return !(ModuleNoMissCooldown.INSTANCE.getRunning() && ModuleNoMissCooldown.INSTANCE.getRemoveAttackCooldown());
+    }
+
+    @WrapMethod(method = "startAttack")
+    private boolean quickSwapAttack(Operation<Boolean> original) {
+        if (!(hitResult instanceof EntityHitResult hit)) return original.call();
+        return ModuleQuickSwap.INSTANCE.attack(hit.getEntity(), false, () -> original.call());
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)

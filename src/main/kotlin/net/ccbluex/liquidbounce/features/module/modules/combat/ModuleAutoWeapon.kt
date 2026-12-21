@@ -140,6 +140,7 @@ object ModuleAutoWeapon : ClientModule("AutoWeapon", ModuleCategories.COMBAT) {
 
     @Suppress("unused")
     private val attackHandler = handler<AttackEntityEvent> { event ->
+        if (ModuleQuickSwap.INSTANCE.isSwapping) return@handler
         val entity = event.entity as? LivingEntity ?: return@handler
         val weaponSlot = determineWeaponSlot(entity)?.inventorySlot ?: return@handler
 
@@ -167,6 +168,10 @@ object ModuleAutoWeapon : ClientModule("AutoWeapon", ModuleCategories.COMBAT) {
             return
         }
 
+        if (ModuleQuickSwap.INSTANCE.willSwapForAura(entity)) {
+            SilentHotbar.resetSlot(this)
+            return
+        }
         determineWeaponSlot(entity)?.let { slot ->
             SilentHotbar.selectSlotSilently(
                 this,
