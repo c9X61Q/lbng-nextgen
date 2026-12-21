@@ -21,6 +21,24 @@ class MusicPlaylistLibraryTest {
     private val second = MusicTrack(2, "Second", listOf("Artist"), "Album", 200_000)
 
     @Test
+    fun `removing by track id survives reload without deleting an empty list or touching another list`() {
+        val library = MusicPlaylistLibrary()
+        val one = library.create("One")
+        val two = library.create("Two")
+        library.addTrack(one.id, first)
+        library.addTrack(one.id, second)
+        library.addTrack(two.id, first)
+        library.setMode(one.id, PlaybackMode.REPEAT_ONE)
+        assertTrue(library.removeTrack(one.id, first.id))
+        assertFalse(library.removeTrack(one.id, first.id))
+        assertEquals(listOf(second), library.get(one.id)?.tracks)
+        assertTrue(library.removeTrack(one.id, second.id))
+        val restored = assertNotNull(MusicPlaylistStore.decode(MusicPlaylistStore.encode(library.all)))
+        assertEquals(one.copy(mode = PlaybackMode.REPEAT_ONE), restored.first())
+        assertEquals(listOf(first), restored.last().tracks)
+    }
+
+    @Test
     fun `lists keep their names and mode while songs are added without duplicates`() {
         val library = MusicPlaylistLibrary()
         val list = library.create("Favourites")

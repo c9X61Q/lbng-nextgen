@@ -13,6 +13,7 @@ package net.ccbluex.liquidbounce.features.module.modules.render
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
 import net.ccbluex.liquidbounce.event.handler
+import net.ccbluex.liquidbounce.features.hud.HudBounds
 import net.ccbluex.liquidbounce.features.hud.target.HealthResolver
 import net.ccbluex.liquidbounce.features.hud.target.HealthSource
 import net.ccbluex.liquidbounce.features.hud.target.TargetCard
@@ -44,6 +45,8 @@ object ModuleTargetHud : ClientModule("TargetHUD", ModuleCategories.RENDER, stat
     private var startedAt = 0L
     private var updatedAt = 0L
     private var bar: Float? = null
+    internal var visibleBounds: HudBounds? = null
+        private set
 
     override fun onDisabled() = resetAnimation()
 
@@ -51,6 +54,7 @@ object ModuleTargetHud : ClientModule("TargetHUD", ModuleCategories.RENDER, stat
     private val worldChangeHandler = handler<WorldChangeEvent> { resetAnimation() }
 
     private fun resetAnimation() {
+        visibleBounds = null
         lastTarget = null
         startedAt = 0L
         updatedAt = 0L
@@ -72,6 +76,7 @@ object ModuleTargetHud : ClientModule("TargetHUD", ModuleCategories.RENDER, stat
         val card = TargetOverlayGeometry.card(graphics.guiWidth(), graphics.guiHeight(), scale,
             TargetPaint.width(title, TITLE_SCALE * scale), showFace, hp != null) ?: return false
         val offset = animate(target, hp) * card.scale
+        visibleBounds = HudBounds(card.x, card.y + offset, card.width, card.height)
         drawCard(graphics, target, title, hp, card.copy(y = card.y + offset))
         return true
     }

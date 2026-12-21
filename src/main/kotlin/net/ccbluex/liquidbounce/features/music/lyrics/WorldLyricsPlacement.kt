@@ -20,12 +20,30 @@ internal data class LyricPoint(val center: Vec3, val distance: Float, val rotati
 
 /** Coordinates are fractions of the two visible half-extents at a given depth. */
 internal class LyricView(
-    private val eye: Vec3, private val forward: Vec3, private val right: Vec3, private val up: Vec3,
-    private val tangent: Double, private val aspect: Double,
+    val eye: Vec3, val forward: Vec3, val right: Vec3, private val up: Vec3,
+    val tangent: Double, aspect: Double, val rotation: Quaternionf? = null,
 ) {
-    fun pick(distance: Double, side: Int, random: Random, visible: (Vec3) -> Boolean): LyricPoint? {
-        val halfWidth = tangent * aspect
-        val size = minOf(1.0, tangent / 0.7, halfWidth / 0.9)
+    val halfWidth = tangent * aspect
+    val size = minOf(1.0, tangent / 0.7, halfWidth / 0.9)
+
+    /** Normalized screen coordinates (positive Y points up) plus signed camera depth. */
+    fun project(center: Vec3): Vec3 {
+        val offset = center.subtract(eye)
+        val depth = offset.dot(forward)
+        val divisor = depth.coerceAtLeast(0.001)
+        return Vec3(offset.dot(right) / (divisor * halfWidth), offset.dot(up) / (divisor * tangent), depth)
+    }
+
+    fun point(x: Double, y: Double, depth: Double): LyricPoint {
+        val center = eye.add(forward.scale(depth)).add(right.scale(depth * halfWidth * x))
+            .add(up.scale(depth * tangent * y))
+        return LyricPoint(center, (depth * size).toFloat(), rotation)
+    }
+
+    fun pick(
+        distance: Double, side: Int, random: Random,
+        allowed: (Double, Double) -> Boolean = { _, _ -> true }, visible: (Vec3) -> Boolean,
+    ): LyricPoint? {
         // Reserve both screen edges for HUDs, including the full half-width of a long line.
         val maxX = minOf(0.48, 0.66 - size * 0.4 / halfWidth)
         repeat(20) { attempt ->
@@ -41,11 +59,12 @@ internal class LyricView(
             val sign = if (side == 0) (if (random.nextBoolean()) 1 else -1) else side
             val x = sign * random.nextDouble(0.15, maxX)
             val y = if (random.nextInt(5) == 0) random.nextDouble(-0.22, -0.16) else random.nextDouble(0.16, 0.64)
-            val center = eye.add(forward.scale(depth)).add(right.scale(depth * halfWidth * x))
-                .add(up.scale(depth * tangent * y))
+            if (!allowed(x, y)) return@repeat
+            val candidate = point(x, y, depth)
+            val center = candidate.center
             val edge = right.scale(depth * size * 0.4)
             if (visible(center) && visible(center.add(edge)) && visible(center.subtract(edge))) {
-                return LyricPoint(center, (depth * size).toFloat())
+                return candidate
             }
         }
         return null
@@ -55,13 +74,17 @@ internal class LyricView(
 internal class FloatingLyric(
     val index: Int,
     val line: LyricLine,
-    val point: LyricPoint,
+    var point: LyricPoint,
     val endAt: Long,
     val expiresAt: Long,
 ) {
     val layout by lazy(LazyThreadSafetyMode.NONE) { WorldLyricsLayout(line, null) }
     var opacity = 1f
     var brightness = 1f
+    var preferred: Vec3? = null
+    var nextVisibilityCheck = 0L
+    var obstructed = false
+    var movedAt: Long? = null
 }
 
 /**
@@ -86,6 +109,7 @@ internal class FloatingLyrics {
         timeline: LyricTimeline,
         position: Long,
         trackEndMillis: Long? = null,
+        lingerMillis: Long = LINGER_MILLIS,
         place: (List<FloatingLyric>) -> LyricPoint?,
     ): List<FloatingLyric> {
         if (source !== timeline || position < lastPosition || position - lastPosition > 2000L) clear()
@@ -99,7 +123,7 @@ internal class FloatingLyrics {
             if (line.text.isBlank() || position < line.timeMillis || live.any { it.index == index }) continue
 
             val lineEnd = lineEndMillis(timeline, index, trackEndMillis)
-            val expiresAt = lineEnd + LINGER_MILLIS
+            val expiresAt = lineEnd + lingerMillis
             if (position < expiresAt) {
                 place(live)?.let {
                     live += FloatingLyric(index, line, it, lineEnd, expiresAt)
@@ -109,7 +133,7 @@ internal class FloatingLyrics {
 
         for (entry in live) {
             entry.opacity = 1f
-            entry.brightness = tailBrightness(position, entry.endAt)
+            entry.brightness = tailBrightness(position, entry.endAt, entry.expiresAt)
         }
         return live
     }
@@ -124,11 +148,11 @@ internal class FloatingLyrics {
         return maxOfNotNull(explicitEnd, wordEnd) ?: nextStart ?: trackEnd ?: (line.timeMillis + DEFAULT_PLAIN_LINE_MILLIS)
     }
 
-    private fun tailBrightness(position: Long, lineEnd: Long): Float {
-        val pulseStart = lineEnd + LINGER_MILLIS - PULSE_WINDOW_MILLIS
-        if (position < pulseStart || position >= lineEnd + LINGER_MILLIS) return 1f
+    private fun tailBrightness(position: Long, lineEnd: Long, expires: Long): Float {
+        val pulseStart = maxOf(lineEnd, expires - PULSE_WINDOW_MILLIS)
+        if (position < pulseStart || position >= expires) return 1f
 
-        val progress = ((position - pulseStart).toDouble() / PULSE_WINDOW_MILLIS).coerceIn(0.0, 1.0)
+        val progress = (position - pulseStart).toDouble() / (expires - pulseStart)
         val wave = sin(progress * 2.0 * PI)
         return 1f + PULSE_BRIGHTNESS * (wave * wave).toFloat()
     }

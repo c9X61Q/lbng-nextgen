@@ -14,8 +14,8 @@ import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
 import net.ccbluex.liquidbounce.api.core.HttpClient
+import okhttp3.Call
 import okhttp3.Request
-import okhttp3.Response
 import java.io.BufferedInputStream
 import java.util.concurrent.locks.LockSupport
 import javax.sound.sampled.AudioFormat
@@ -37,7 +37,8 @@ class StreamingAudioBackend : AudioBackend {
     private val lock = Any()
     private var generation = 0L
     private var line: SourceDataLine? = null
-    private var response: Response? = null
+    private var call: Call? = null
+    @Volatile
     private var paused = false
     private var volume = 1f
     private var sourceUrl: String? = null
@@ -142,8 +143,13 @@ class StreamingAudioBackend : AudioBackend {
         var reachedEnd = false
         try {
             val request = Request.Builder().url(url).build()
-            HttpClient.defaultClient.newCall(request).execute().use { currentResponse ->
-                if (!claimResponse(currentResponse, expectedGeneration)) return
+            val requestCall = HttpClient.defaultClient.newCall(request)
+            synchronized(lock) {
+                if (generation != expectedGeneration) return
+                call = requestCall
+            }
+            requestCall.execute().use { currentResponse ->
+                if (!isCurrent(expectedGeneration)) return
                 if (!currentResponse.isSuccessful) {
                     listener.onError("Audio HTTP ${currentResponse.code}")
                     return
@@ -155,8 +161,11 @@ class StreamingAudioBackend : AudioBackend {
                     reachedEnd = decode(decoder, bitstream, expectedGeneration, listener, skipToMillis)
                 }
             }
-            if (reachedEnd && isCurrent(expectedGeneration)) {
-                listener.onFinished()
+            if (reachedEnd) {
+                // The last decoded frame may still be queued on the sound device. Do not flush it on advance.
+                val output = synchronized(lock) { if (generation == expectedGeneration) line else null }
+                output?.drain()
+                if (isCurrent(expectedGeneration)) listener.onFinished()
             }
         } catch (exception: InterruptedException) {
             // Stopped from another thread; the stream is no longer wanted and must not report an error.
@@ -170,24 +179,6 @@ class StreamingAudioBackend : AudioBackend {
             }
             closeLine(released)
         }
-    }
-
-    /**
-     * Puts the response of [expectedGeneration] into this backend, or closes it when the generation is stale.
-     */
-    private fun claimResponse(currentResponse: Response, expectedGeneration: Long): Boolean {
-        val accepted = synchronized(lock) {
-            if (!isCurrent(expectedGeneration)) {
-                false
-            } else {
-                response = currentResponse
-                true
-            }
-        }
-        if (!accepted) {
-            currentResponse.close()
-        }
-        return accepted
     }
 
     /**
@@ -282,8 +273,8 @@ class StreamingAudioBackend : AudioBackend {
 
     private fun openLine(channels: Int, sampleRate: Int, expectedGeneration: Long): SourceDataLine {
         synchronized(lock) {
-            line?.let { return it }
             if (!isCurrent(expectedGeneration)) throw InterruptedException("Playback stopped")
+            line?.let { return it }
             val format = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
             val info = DataLine.Info(SourceDataLine::class.java, format, 64 * 1024)
             val created = AudioSystem.getLine(info) as SourceDataLine
@@ -302,26 +293,20 @@ class StreamingAudioBackend : AudioBackend {
     }
 
     /**
-     * Invalidates the current generation and detaches the line and response.
-     *
-     * @return the line this backend owned, to be closed by the caller outside [lock]
+     * Cancel even a request still waiting for headers. The stream thread owns and closes the response body.
      */
     private fun releaseLocked(): SourceDataLine? {
-        generation++
         paused = false
-        response?.close()
-        response = null
-        return line.also { line = null }
+        sourceListener = null
+        sourceUrl = null
+        return restartLocked()
     }
 
-    /**
-     * Invalidates the generation and detaches the line and response, keeping [paused] and the source so a seek can
-     * restart the same track where the player left it.
-     */
     private fun restartLocked(): SourceDataLine? {
         generation++
-        response?.close()
-        response = null
+        call?.cancel()
+        call = null
+        amplitudeBits = 0
         return line.also { line = null }
     }
 

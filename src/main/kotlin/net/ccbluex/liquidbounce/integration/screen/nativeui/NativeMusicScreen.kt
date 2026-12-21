@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.liquidbounce.config.types.FileValue
 import net.ccbluex.liquidbounce.features.module.modules.render.LyricsHudPosition
 import net.ccbluex.liquidbounce.features.module.modules.render.LyricsSide
+import net.ccbluex.liquidbounce.features.music.lyrics.LyricPlacement
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
 import net.ccbluex.liquidbounce.features.music.LocalPlaylist
 import net.ccbluex.liquidbounce.features.music.MusicAccount
@@ -131,6 +132,8 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
     private var playlistStatus = ""
     private var addTrack: MusicTrack? = null
     private var pendingPlaylistTrack: MusicTrack? = null
+    private var openedListId: Long? = null
+    private var listScroll = 0
     private var pickerScroll = 0
     private var pickerWheel = 0.0
     private var notice = ""
@@ -288,6 +291,12 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         slider(Layout.hudX, musicLabel("Shift X", "水平偏移"), percent(x), (x + 1f) / 2f)
         slider(Layout.hudY, musicLabel("Shift Y", "垂直偏移"), percent(y), (y + 1f) / 2f)
         button(Layout.font, ui(Strings.FONT) + "   " + (ModuleMusic.lyricsFont.get()?.name ?: ui(Strings.BUNDLED)), scale = 1.06f)
+        val placement = when (ModuleMusic.placement.get()) {
+            LyricPlacement.DYNAMIC -> musicLabel("Dynamic", "动态空间")
+            LyricPlacement.FIXED -> musicLabel("Fixed", "固定空间")
+            LyricPlacement.FOLLOW -> musicLabel("Follow", "持续跟随")
+        }
+        button(Layout.lyricPlacement, placement, scale = 1.06f)
         segment(Layout.lyricsVisibility[0], musicLabel("World", "全息"), ModuleMusic.worldLyrics.get(), 1.05f)
         segment(Layout.lyricsVisibility[1], musicLabel("Screen", "小窗"), ModuleMusic.hud.get(), 1.05f)
         val dock = ModuleMusic.lyricsHudPosition.get()
@@ -342,10 +351,14 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         }
     }
 
+    private fun openedList(snapshot: MusicSnapshot) = openedListId?.let { id ->
+        snapshot.localPlaylists.firstOrNull { it.id == id }
+    }
+
     private fun size(snapshot: MusicSnapshot) = when (tab) {
         MusicTab.SEARCH -> results.size
         MusicTab.QUEUE -> snapshot.queue.size
-        MusicTab.LISTS -> snapshot.localPlaylists.size
+        MusicTab.LISTS -> openedList(snapshot)?.trackCount ?: snapshot.localPlaylists.size
         MusicTab.PLAYLISTS -> playlists.size
     }
 
@@ -361,6 +374,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             segment(Layout.tabs[entry.ordinal], ui(entry.caption) + suffix, tab == entry, 1.28f)
         }
         val total = size(snapshot)
+        val detail = openedList(snapshot)
         val signedIn = MusicController.isSignedIn
         when (tab) {
             MusicTab.SEARCH -> {
@@ -379,7 +393,13 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
                 quad(251f, 89f, 620f, 90f, Color4b.WHITE.alpha(22))
                 if (total == 0) empty(ui(Strings.QUEUE_EMPTY), ui(Strings.SEARCH_TO_QUEUE))
             }
-            MusicTab.LISTS -> {
+            MusicTab.LISTS -> if (detail != null) {
+                button(Layout.listBack, musicLabel("Back", "返回"), scale = 1.05f)
+                text(detail.name + "  ·  " + total, 318f, 69f, colors.text, 1.15f, 224f)
+                button(Layout.submit, musicLabel("Play all", "播放全部"), true, 1.06f)
+                if (total == 0) empty(musicLabel("Empty list", "列表里还没有歌曲"),
+                    musicLabel("Hover a song and press + to add it", "在歌曲上点 + 即可加入这个列表"))
+            } else {
                 field(Field.LIST_NAME, musicLabel("List name…", "歌曲列表名称…"))
                 button(Layout.submit, musicLabel("New", "新建"), true)
                 if (total == 0) {
@@ -401,11 +421,12 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         for (i in page.first until page.end) {
             val rect = Layout.rows[i - page.first]
             val playlist = if (tab == MusicTab.PLAYLISTS) playlists[i] else null
-            val local = if (tab == MusicTab.LISTS) snapshot.localPlaylists[i] else null
+            val local = if (tab == MusicTab.LISTS && detail == null) snapshot.localPlaylists[i] else null
             val track = when (tab) {
                 MusicTab.SEARCH -> results[i]
                 MusicTab.QUEUE -> snapshot.queue[i]
-                MusicTab.LISTS, MusicTab.PLAYLISTS -> null
+                MusicTab.LISTS -> detail?.tracks?.get(i)
+                MusicTab.PLAYLISTS -> null
             }
             val current = when {
                 local != null -> local.id == snapshot.activePlaylistId
@@ -425,7 +446,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             }
             val title = track?.title ?: local?.name ?: playlist?.name.orEmpty()
             text(title, 285f, rect.cy - 5.5f, if (current) accent else colors.text, 1.18f,
-                if (track != null) 146f else if (local != null) 194f else 227f)
+                if (track != null || local != null) 144f else 227f)
             if (track != null) {
                 text(track.artist, 440f, rect.cy - 5f, colors.textMuted, 1.04f, 101f)
                 if (pointer !in rect) {
@@ -444,6 +465,9 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
                     label(rect.action, "×", if (pointer in rect.action) accent else colors.textSecondary, 1.55f)
                 }
             } else if (local != null) {
+                val playRect = Layout.listPlay[i - page.first]
+                if (pointer in playRect) fill(playRect, Color4b.WHITE.alpha(32))
+                label(playRect, musicLabel("Play", "播放"), accent, 0.98f)
                 val modeRect = Layout.listModes[i - page.first]
                 if (pointer in modeRect) fill(modeRect, Color4b.WHITE.alpha(32))
                 label(modeRect, local.mode.listModeLabel(), if (pointer in modeRect) accent else colors.textSecondary, 0.92f)
@@ -462,8 +486,11 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             tab == MusicTab.PLAYLISTS && total > 0 -> playlistStatus
             tab == MusicTab.SEARCH && total > 0 -> musicLabel("Click to play  /  hover + to add to a list",
                 "点歌名播放，悬停后点 + 加入歌曲列表")
+            detail != null -> musicLabel("Click to play  /  × removes from this list", "点歌名播放，× 从此列表移除")
             tab == MusicTab.LISTS && total > 0 ->
-                musicLabel("Click to play  /  mode chip cycles  /  × deletes", "点列表播放，模式可切换，× 删除")
+                musicLabel("Click a list to view songs  /  × deletes list", "点列表名查看歌曲，× 删除整个列表")
+            tab == MusicTab.QUEUE && total > 0 ->
+                musicLabel("× removes from queue only", "× 仅移出队列，编辑歌单请到歌曲列表")
             else -> ""
         }
         text(hint, 254f, 355f, accent, 1.04f, 236f)
@@ -478,6 +505,10 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
 
     internal fun selectTab(tab: MusicTab) {
         val previous = this.tab
+        if (openedListId != null) {
+            openedListId = null
+            scroll[MusicTab.LISTS.ordinal] = listScroll
+        }
         if (previous == MusicTab.PLAYLISTS && tab != previous) {
             playlistRequests.cancel()
             playlistStatus = ""
@@ -532,7 +563,10 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             Layout.panels.any { p in it } -> selectPanel(Panel.entries[Layout.panels.indexOfFirst { p in it }])
             p in Layout.search && tab == MusicTab.SEARCH -> setFocus(Field.SEARCH)
             p in Layout.submit && tab == MusicTab.SEARCH -> runSearch()
-            p in Layout.search && tab == MusicTab.LISTS -> setFocus(Field.LIST_NAME)
+            tab == MusicTab.LISTS && openedListId != null && p in Layout.listBack -> selectTab(MusicTab.LISTS)
+            tab == MusicTab.LISTS && openedListId != null && p in Layout.submit ->
+                openedList(snapshot)?.let { playLocalPlaylist(it) }
+            p in Layout.search && tab == MusicTab.LISTS && openedListId == null -> setFocus(Field.LIST_NAME)
             p in Layout.submit && tab == MusicTab.LISTS -> createLocalPlaylist()
             p in Layout.submit && tab == MusicTab.PLAYLISTS -> {
                 if (MusicController.isSignedIn) loadPlaylists(refresh = true) else selectPanel(Panel.ACCOUNT)
@@ -629,6 +663,10 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             p in Layout.distance -> startDrag(Drag.DISTANCE, p.first)
             p in Layout.offset -> startDrag(Drag.OFFSET, p.first)
             p in Layout.font -> chooseFont()
+            p in Layout.lyricPlacement -> {
+                val modes = LyricPlacement.entries
+                ModuleMusic.placement.set(modes[(ModuleMusic.placement.get().ordinal + 1) % modes.size])
+            }
             p in Layout.lyricsVisibility[0] -> ModuleMusic.worldLyrics.set(!ModuleMusic.worldLyrics.get())
             p in Layout.lyricsVisibility[1] -> ModuleMusic.hud.set(!ModuleMusic.hud.get())
             p in Layout.lyricHudPosition -> {
@@ -667,6 +705,19 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
                 else -> MusicController.playQueueAt(index)
             }
             MusicTab.LISTS -> {
+                if (openedListId != null) {
+                    val detail = openedList(snapshot) ?: return
+                    val song = detail.tracks[index]
+                    when {
+                        action -> if (MusicController.removeFromLocalPlaylist(detail.id, song.id)) {
+                            scroll[tab.ordinal] = MusicPage(detail.trackCount - 1, page.first).first
+                            notify(musicLabel("Removed ${song.title}", "已移除《${song.title}》"))
+                        }
+                        point in Layout.rows[slot].addAction -> openTrackListPicker(song)
+                        else -> playLocalPlaylist(detail, index)
+                    }
+                    return
+                }
                 val list = snapshot.localPlaylists[index]
                 when {
                     action -> {
@@ -675,7 +726,14 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
                         notify(musicLabel("Deleted ${list.name}", "已删除 ${list.name}"))
                     }
                     point in Layout.listModes[slot] -> toggleLocalPlaylistMode(list, snapshot)
-                    else -> playLocalPlaylist(list)
+                    point in Layout.listPlay[slot] -> playLocalPlaylist(list)
+                    else -> {
+                        listScroll = page.first
+                        openedListId = list.id
+                        scroll[tab.ordinal] = 0
+                        wheel = 0.0
+                        noticeUntil = 0L
+                    }
                 }
             }
             MusicTab.PLAYLISTS -> openPlaylist(playlists[index])
@@ -793,14 +851,14 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         notify("${list.name}: ${updated.mode.listModeLabel()}")
     }
 
-    private fun playLocalPlaylist(list: LocalPlaylist) {
+    private fun playLocalPlaylist(list: LocalPlaylist, startAt: Int = 0) {
         if (list.tracks.isEmpty()) {
             notify(musicLabel("${list.name} is empty", "${list.name} 是空列表"))
             return
         }
-        val played = MusicController.playLocalPlaylist(list.id) ?: return
+        val played = MusicController.playLocalPlaylist(list.id, startAt) ?: return
         ModuleMusic.playbackMode.set(played.mode)
-        selectTab(MusicTab.QUEUE)
+        if (openedListId == null) selectTab(MusicTab.QUEUE)
         notify(musicLabel("Playing ${played.name}", "正在播放 ${played.name}"))
     }
 
@@ -905,6 +963,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         if (input.key == InputConstants.KEY_ESCAPE) {
             when {
                 addTrack != null -> addTrack = null
+                openedListId != null && field == null -> selectTab(MusicTab.LISTS)
                 field != null -> {
                     if (field == Field.LIST_NAME) pendingPlaylistTrack = null
                     setFocus(null)

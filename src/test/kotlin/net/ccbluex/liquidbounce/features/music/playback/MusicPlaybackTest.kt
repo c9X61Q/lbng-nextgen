@@ -10,10 +10,116 @@
  */
 package net.ccbluex.liquidbounce.features.music.playback
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import net.ccbluex.liquidbounce.features.music.MusicServiceException
+import net.ccbluex.liquidbounce.features.music.ResolvedAudio
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MusicPlaybackTest {
+    @Test
+    fun `a newer selection cancels an in-flight resolution and discards its retries`() = runTest {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        var cancelled = false
+        playback.load(this, 45000) {
+            try { awaitCancellation() } finally { cancelled = true }
+        }
+        assertEquals(PlaybackStatus.LOADING, playback.snapshot.status)
+        yield()
+        playback.load(this, 60000) { ResolvedAudio("new.mp3") }
+        yield()
+        assertEquals(true, cancelled)
+        assertEquals("new.mp3", backend.url)
+        backend.listener.onStarted(null)
+        assertEquals(60000, playback.snapshot.durationMillis)
+    }
+
+    @Test
+    fun `a stream failing before its first frame gets one fresh URL and late events cannot advance it`() = runTest {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        var requests = 0
+        playback.load(this, 20000) { ResolvedAudio("attempt-${++requests}") }
+        yield()
+        val failed = backend.listener
+        failed.onError("Audio HTTP 503")
+        testScheduler.advanceTimeBy(1000)
+        assertEquals("attempt-2", backend.url)
+        backend.listener.onStarted(null)
+        failed.onFinished()
+        assertEquals(PlaybackStatus.PLAYING, playback.snapshot.status)
+        backend.listener.onError("broken after start")
+        testScheduler.advanceUntilIdle()
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+        assertEquals(2, requests)
+    }
+
+    @Test
+    fun `resolution errors are bounded and unavailable tracks are not retried`() = runTest {
+        val playback = MusicPlayback(FakeAudioBackend())
+        var attempts = 0
+        playback.load(this, 500) { attempts++; throw IOException("timeout") }
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, attempts)
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+        playback.load(this, 500) { attempts++; throw MusicServiceException("unavailable") }
+        testScheduler.advanceUntilIdle()
+        assertEquals(3, attempts)
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+    }
+    @Test
+    fun `stopping during retry backoff leaves no pending playback`() = runTest {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        var requests = 0
+        playback.load(this, 5000) { ResolvedAudio("attempt-${++requests}") }
+        yield()
+        backend.listener.onFinished()
+        testScheduler.advanceTimeBy(100)
+        playback.stop()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, requests)
+        assertEquals(PlaybackStatus.IDLE, playback.snapshot.status)
+    }
+
+    @Test
+    fun `missing start callbacks cannot leave the transport loading forever`() = runTest {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        var requests = 0
+        playback.load(this, 5000) { ResolvedAudio("attempt-${++requests}") }
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, requests)
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+        backend.listener.onStarted(null)
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+    }
+
+    @Test
+    fun `empty responses cannot advance the queue as if a song had played`() {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        var ended = 0
+        playback.onEnded = { ended++ }
+        playback.play("missing.mp3")
+        backend.listener.onFinished()
+        assertEquals(0, ended)
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+    }
+
+    @Test
+    fun `a failed stream cannot later advance the queue`() {
+        val backend = FakeAudioBackend()
+        val playback = MusicPlayback(backend)
+        playback.play("broken.mp3")
+        backend.listener.onError("timeout")
+        backend.listener.onFinished()
+        assertEquals(PlaybackStatus.ERROR, playback.snapshot.status)
+    }
 
     @Test
     fun `pause and resume preserve the backend position`() {
@@ -155,7 +261,8 @@ class MusicPlaybackTest {
         assertEquals(false, playback.seekTo(10_000))
     }
 
-    private class FakeAudioBackend : AudioBackend {        lateinit var listener: AudioBackend.Listener
+    private class FakeAudioBackend : AudioBackend {
+        lateinit var listener: AudioBackend.Listener
         var url: String? = null
         var position = 0L
         var resumeCalls = 0

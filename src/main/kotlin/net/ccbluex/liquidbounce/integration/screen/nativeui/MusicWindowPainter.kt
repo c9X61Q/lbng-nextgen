@@ -113,6 +113,7 @@ internal class MusicWindowPainter(
             PlaybackStatus.PLAYING -> musicLabel("NOW PLAYING", "正在播放")
             PlaybackStatus.PAUSED -> musicLabel("PAUSED", "已暂停")
             PlaybackStatus.LOADING -> musicLabel("LOADING", "加载中")
+            PlaybackStatus.ERROR -> musicLabel("PRESS PLAY TO RETRY", "点击播放重试")
             else -> musicLabel("MUSIC PLAYER", "音乐播放器")
         }
         text(status, 123f, 225f, musicAmber, 0.98f, 194f, CardTextAlign.CENTER)

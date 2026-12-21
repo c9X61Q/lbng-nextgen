@@ -49,6 +49,7 @@ internal object MusicWindowLayout {
     val close = MusicRect(592f, 18f, 620f, 46f)
     val search = MusicRect(251f, 59f, 542f, 88f)
     val submit = MusicRect(550f, 59f, 620f, 88f)
+    val listBack = MusicRect(251f, 59f, 308f, 88f)
     val list = MusicRect(251f, 98f, 620f, 348f)
     val rows = List(10) {
         val y = list.top + it * 25f
@@ -58,6 +59,7 @@ internal object MusicWindowLayout {
         val row = rows[it]
         MusicRect(487f, row.top + 4f, 567f, row.bottom - 3f)
     }
+    val listPlay = rows.map { row -> MusicRect(445f, row.top + 2f, 484f, row.bottom - 2f) }
 
     val picker = MusicRect(378f, 62f, 620f, 350f)
     val pickerClose = MusicRect(593f, 66f, 614f, 87f)
@@ -99,7 +101,8 @@ internal object MusicWindowLayout {
     val hudOpacity = MusicRect(120f, 220f, 218f, 240f)
     val hudX = MusicRect(120f, 246f, 218f, 266f)
     val hudY = MusicRect(120f, 272f, 218f, 292f)
-    val font = MusicRect(24f, 300f, 222f, 325f)
+    val font = MusicRect(24f, 300f, 119f, 325f)
+    val lyricPlacement = MusicRect(123f, 300f, 222f, 325f)
     val lyricHudPosition = MusicRect(125f, 19f, 222f, 46f)
 
     val seek = MusicRect(67f, 387f, 573f, 405f)

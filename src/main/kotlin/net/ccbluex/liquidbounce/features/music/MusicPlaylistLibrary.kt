@@ -45,6 +45,16 @@ class MusicPlaylistLibrary {
         true
     }
 
+    fun removeTrack(id: Long, trackId: Long): Boolean = synchronized(lock) {
+        val index = lists.indexOfFirst { it.id == id }
+        if (index < 0) return@synchronized false
+        val playlist = lists[index]
+        val kept = playlist.tracks.filterNot { it.id == trackId }
+        if (kept.size == playlist.tracks.size) return@synchronized false
+        lists = lists.toMutableList().also { it[index] = playlist.copy(tracks = kept) }
+        true
+    }
+
     fun setMode(id: Long, mode: PlaybackMode): LocalPlaylist? = synchronized(lock) {
         val index = lists.indexOfFirst { it.id == id }
         if (index < 0) return@synchronized null
