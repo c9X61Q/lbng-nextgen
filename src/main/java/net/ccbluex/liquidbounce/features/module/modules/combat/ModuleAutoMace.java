@@ -15,6 +15,7 @@ import net.ccbluex.liquidbounce.config.types.Value;
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent;
 import net.ccbluex.liquidbounce.event.events.PacketEvent;
 import net.ccbluex.liquidbounce.event.events.RotationUpdateEvent;
+import net.ccbluex.liquidbounce.event.events.TransferOrigin;
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
 import net.ccbluex.liquidbounce.features.module.ModuleCategories;
@@ -31,11 +32,12 @@ import net.ccbluex.liquidbounce.utils.math.BoxExtensionsKt;
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -48,15 +50,20 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 public final class ModuleAutoMace extends ClientModule {
     public static final ModuleAutoMace INSTANCE = new ModuleAutoMace();
+    private static final int PEARL_STRIKE_WINDOW = 6;
+
+    private record PearlTargetSample(LivingEntity entity, Vec3 position, int tick, boolean observedUpdate, Vec3 velocity) {}
 
     private final RangedValue<Float> range = floating("Range", 3f, 1f, 5f, "m");
     private final RangedValue<Float> targetRange = floating("TargetRange", 50f, 3f, 50f, "m");
@@ -77,6 +84,7 @@ public final class ModuleAutoMace extends ClientModule {
     private enum Phase { READY, AIM, HOP, APPROACH, LAUNCH, BOOST, WIND_FOLLOW, TELEPORT, AIR_PEARL, STRIKE_PEARL, TRACK, GLIDE, SHIELD_SMASH, HIT, LAND, RECOVER }
     private boolean closeBoost;
     private int arrivalTick = -1;
+    private PearlTargetSample pearlTargetSample;
     private static final int CHEST_SLOT = InventoryMenu.ARMOR_SLOT_START + 1;
     private int chestSource = -1;
     private ItemStack savedChest = ItemStack.EMPTY;
@@ -123,10 +131,12 @@ public final class ModuleAutoMace extends ClientModule {
         on(MovementInputEvent.class, this::move);
         on(WorldChangeEvent.class, e -> reset(null));
         on(PacketEvent.class, event -> {
-            if (event.getPacket() instanceof ClientboundPlayerPositionPacket && !event.isCancelled()) {
-                getMc().execute(() -> {
-                    if (phase == Phase.STRIKE_PEARL && arrivalTick < 0) arrivalTick = ticks;
-                });
+            // Vanilla sends the acknowledgement after applying the position and any relative flags.
+            if (event.getOrigin() == TransferOrigin.OUTGOING && !event.isCancelled()
+                && event.getPacket() instanceof ServerboundAcceptTeleportationPacket
+                && phase == Phase.STRIKE_PEARL && arrivalTick < 0 && getMc().player != null) {
+                Vec3 landing = pearlEye.add(MaceFlightPlan.position(pearlVelocity, flight.tick() - 1));
+                if (getMc().player.position().distanceToSqr(landing) <= 9) arrivalTick = ticks;
             }
         });
     }
@@ -382,7 +392,14 @@ public final class ModuleAutoMace extends ClientModule {
         // RotationUpdateEvent runs before movement. Aim from the next eye position on descent.
         Vec3 eye = p.getEyePosition();
         if (p.getDeltaMovement().y < 0) eye = eye.add(p.getDeltaMovement());
-        var box = target.getBoundingBox();
+        aimForStrike(p, reach, eye);
+    }
+
+    private void aimForStrike(LocalPlayer p, double reach, Vec3 eye) {
+        aimForStrike(p, reach, eye, target.getBoundingBox());
+    }
+
+    private void aimForStrike(LocalPlayer p, double reach, Vec3 eye, AABB box) {
         Vec3 point = box.getCenter();
         if (eye.distanceToSqr(point) > reach * reach) {
             // Aim inside the near face when the centre is still out of reach.
@@ -394,9 +411,12 @@ public final class ModuleAutoMace extends ClientModule {
     }
 
     private boolean canStrike(LocalPlayer p, double reach) {
+        return canStrike(p, reach, target.getBoundingBox());
+    }
+
+    private boolean canStrike(LocalPlayer p, double reach, AABB box) {
         // A requested rotation hasn't taken effect yet. Validate the current ray for each swing.
         Vec3 eye = p.getEyePosition();
-        var box = target.getBoundingBox();
         if (box.contains(eye)) return true;
         if (box.distanceToSqr(eye) > reach * reach) return false;
         Rotation look = RotationManager.INSTANCE.getActualServerRotation();
@@ -579,21 +599,33 @@ public final class ModuleAutoMace extends ClientModule {
         if (slot < 0 || !p.hasLineOfSight(enemy)) return false;
         Vec3 eye = p.getEyePosition();
         Vec3 inherited = movement(p);
-        // The rendered box can still be interpolating toward the last reported position.
-        Vec3 reported = enemy.isInterpolating() ? enemy.getPositionCodec().getBase() : enemy.position();
-        Vec3 delta = enemy.position().subtract(enemy.oldPosition());
+        boolean remotePlayer = enemy instanceof Player;
+        Vec3 reported = reportedPosition(enemy);
         boolean ballistic = !enemy.isNoGravity() && !enemy.isFallFlying() && !enemy.isInLiquid()
             && !enemy.isPassenger() && !(enemy instanceof Player player && player.getAbilities().flying);
-        Vec3 velocity = ballistic ? enemy.getDeltaMovement() : delta;
-        if (velocity.lengthSqr() < 1e-6) velocity = delta;
-        var box = enemy.getBoundingBox().move(reported.subtract(enemy.position()).subtract(eye));
         double gravity = ballistic ? enemy.getGravity() : 0;
-        // The target takes a movement step between its reported state and the first pearl step.
-        if (gravity > 0) {
-            box = box.move(velocity);
-            velocity = MaceFlightPlan.airMotion(velocity, gravity);
-        }
-        var plan = MaceFlightPlan.directHit(box, velocity, inherited, gravity);
+        Vec3 velocity = remotePlayer ? samplePearlTarget(p, enemy, reported, gravity) : enemy.getDeltaMovement();
+        if (velocity == null) return true; // Wait briefly for a usable interval before committing a pearl.
+        var box = enemy.getBoundingBox().move(reported.subtract(enemy.position()).subtract(eye));
+        var info = p.connection.getPlayerInfo(p.getUUID());
+        // The server keeps moving the target while the snapshot is delivered and the throw is processed.
+        int leadTicks = 2 + (info == null ? 0 : Math.clamp(Math.round(info.getLatency() / 50f), 0, 3));
+        if (remotePlayer && velocity.lengthSqr() > 0) leadTicks += Math.clamp(p.tickCount - pearlTargetSample.tick(), 0, 2);
+        var plan = MaceFlightPlan.directHit(new MaceFlightPlan.TargetStep(box, velocity), inherited, leadTicks,
+            p.getEyeHeight(), p.entityInteractionRange(), step -> {
+            Vec3 moved = Entity.collideBoundingBox(enemy, step.motion(), step.box().move(eye), p.level(), List.of());
+            Vec3 motion = new Vec3(
+                moved.x == step.motion().x ? moved.x : 0,
+                moved.y == step.motion().y ? moved.y : 0,
+                moved.z == step.motion().z ? moved.z : 0
+            );
+            if (ballistic) {
+                Vec3 next = MaceFlightPlan.airMotion(motion, gravity);
+                // Air strafe input can keep a player's horizontal speed steady.
+                motion = remotePlayer ? new Vec3(motion.x, next.y, motion.z) : next;
+            }
+            return new MaceFlightPlan.TargetStep(step.box().move(moved), motion);
+        });
         if (plan == null || !launchPearl(p, slot, plan, inherited, Phase.STRIKE_PEARL)) return false;
         target = enemy;
         arrivalTick = -1;
@@ -608,22 +640,47 @@ public final class ModuleAutoMace extends ClientModule {
         return true;
     }
 
+    private Vec3 reportedPosition(LivingEntity enemy) {
+        var interpolation = enemy.getInterpolation().target();
+        return enemy.isInterpolating() && interpolation != null ? interpolation.position() : enemy.position();
+    }
+
+    private Vec3 samplePearlTarget(LocalPlayer p, LivingEntity enemy, Vec3 reported, double gravity) {
+        var previous = pearlTargetSample;
+        int now = p.tickCount;
+        if (previous == null || previous.entity() != enemy || now - previous.tick() > 6) {
+            pearlTargetSample = new PearlTargetSample(enemy, reported, now, false, null);
+            return null;
+        }
+        int age = now - previous.tick();
+        if (reported.equals(previous.position())) {
+            // Repeated render ticks are not new movement updates.
+            if (age < 4) return previous.velocity();
+            return Vec3.ZERO;
+        }
+        Vec3 change = reported.subtract(previous.position());
+        Vec3 velocity = null;
+        if (previous.observedUpdate() && age > 0 && change.lengthSqr() <= 9 * age * age) {
+            velocity = MaceFlightPlan.velocityAfterSample(change, age, gravity);
+        }
+        pearlTargetSample = new PearlTargetSample(enemy, reported, now, true, velocity);
+        return velocity;
+    }
+
     private void finishPearlStrike(LocalPlayer p) {
-        if (!airPearlStrike.get() || !valid(target) || ticks > flight.tick() + 10
-            || arrivalTick >= 0 && ticks - arrivalTick > 4) {
+        if (!airPearlStrike.get() || !valid(target)
+            || (arrivalTick < 0 ? ticks > flight.tick() + 12 : ticks - arrivalTick > PEARL_STRIKE_WINDOW)) {
             reset(p);
             return;
         }
         if (arrivalTick < 0) return;
-        if (!inRange(p, target, p.entityInteractionRange(), false)) {
-            reset(p);
-            return;
-        }
         // A direct pearl resets fall distance. Swing once after arrival without waiting for a smash.
         peakY = p.getY();
         windImpactY = Double.POSITIVE_INFINITY;
-        aimForStrike(p, p.entityInteractionRange());
-        if (canStrike(p, p.entityInteractionRange())) {
+        double reach = p.entityInteractionRange();
+        AABB box = target.getBoundingBox().move(reportedPosition(target).subtract(target.position()));
+        aimForStrike(p, reach, p.getEyePosition(), box);
+        if (canStrike(p, reach, box)) {
             int slot = autoSwap.get() ? prepareMace(p, 0) : heldSlot;
             if (!attackMace(p, slot)) reset(p);
         }
@@ -737,17 +794,19 @@ public final class ModuleAutoMace extends ClientModule {
         // Trace the throw along the same sensitivity-adjusted direction used for aiming and item use.
         Rotation direction = Rotation.fromRotationVec(plan.pearl()).normalize();
         Vec3 initial = direction.directionVector().scale(1.5).add(inherited);
+        boolean strike = next == Phase.STRIKE_PEARL;
+        Vec3 destination = eye.add(plan.destination());
         Vec3 previous = eye.add(0, -.1, 0);
         for (int t = 1; t <= plan.tick(); t++) {
-            Vec3 point = eye.add(MaceFlightPlan.position(initial, t));
+            Vec3 point = strike && t == plan.tick() ? destination : eye.add(MaceFlightPlan.position(initial, t));
             if (!clear(p, previous, point)) return false;
-            previous = point;
+            if (t < plan.tick() || !strike) previous = point;
         }
-        Vec3 destination = eye.add(plan.destination());
-        if (!clear(p, eye, destination)
-            || !p.level().noCollision(p, p.getBoundingBox().move(destination.subtract(p.position())).inflate(.4))) {
-            return false;
-        }
+        // A pearl that hits an entity teleports to the position before its last step.
+        if (strike) {
+            if (!p.level().noCollision(p, p.getBoundingBox().move(previous.subtract(p.position())))) return false;
+        } else if (!clear(p, eye, destination)
+            || !p.level().noCollision(p, p.getBoundingBox().move(destination.subtract(p.position())).inflate(.4))) return false;
         if (!projectile(p, slot, direction)) return false;
         pearlEye = eye;
         pearlVelocity = initial;
@@ -1083,7 +1142,9 @@ public final class ModuleAutoMace extends ClientModule {
         }
         if (!autoMove.get() || event.getDirectionalInput().isMoving()
             || !valid(target) || event.getSneak()) return;
-        if (phase != Phase.TRACK && !((phase == Phase.AIM || phase == Phase.LAUNCH)
+        boolean pearlFollow = phase == Phase.STRIKE_PEARL && arrivalTick >= 0
+            && ticks - arrivalTick <= PEARL_STRIKE_WINDOW && inRange(p, target, p.entityInteractionRange() + 1.5, false);
+        if (phase != Phase.TRACK && !pearlFollow && !((phase == Phase.AIM || phase == Phase.LAUNCH)
             && !boostPending && wings(p) >= 0 && target.position().subtract(p.position()).horizontalDistance() > 6)) return;
         // Avoid adding lateral drift to the two throws. Manual input always wins.
         if (rebound && chain.get() && p.getDeltaMovement().y > 0
@@ -1236,6 +1297,7 @@ public final class ModuleAutoMace extends ClientModule {
         directPearl = false;
         closeBoost = false;
         arrivalTick = -1;
+        pearlTargetSample = null;
         highFlight = false;
         boostThrowAt = -1;
         windLaunchTick = -1;
