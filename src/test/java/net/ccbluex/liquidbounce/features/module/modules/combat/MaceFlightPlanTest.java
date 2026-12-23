@@ -1,7 +1,10 @@
 package net.ccbluex.liquidbounce.features.module.modules.combat;
 
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
+
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -11,20 +14,75 @@ class MaceFlightPlanTest {
         var box = new net.minecraft.world.phys.AABB(-.3, 3.4, 6.7, .3, 5.2, 7.3);
         var motion = new Vec3(.16, .04, 0);
         var inherited = new Vec3(.08, -.2, .04);
-        var path = MaceFlightPlan.directHit(box, motion, inherited, 0);
+        var path = directHit(box, motion, inherited, v -> v);
         assertNotNull(path);
-        assertTrue(box.move(motion.scale(path.tick())).contains(path.destination()));
+        assertEquals(0.0, pearlHitbox(box.move(motion.scale(path.tick())), path.tick())
+            .distanceToSqr(path.destination()), 1e-8);
         assertEquals(1.0, path.pearl().length(), 1e-6);
-        assertNull(MaceFlightPlan.directHit(box, new Vec3(0, 0, 2), Vec3.ZERO, 0));
+        assertNull(directHit(box, new Vec3(0, 0, 2), Vec3.ZERO, v -> v));
     }
 
     @Test
     void fallingTargetMovesDownDuringThePearlFlight() {
         var box = new net.minecraft.world.phys.AABB(-.3, 9.3, 6.7, .3, 11.25, 7.3);
-        var shot = MaceFlightPlan.directHit(box, new Vec3(0, -.3, 0), Vec3.ZERO, .08);
+        var shot = directHit(box, new Vec3(0, -.3, 0), Vec3.ZERO,
+            v -> MaceFlightPlan.airMotion(v, .08));
         assertNotNull(shot);
         assertTrue(shot.destination().y < 8);
         assertTrue(shot.tick() <= 8);
+    }
+
+    @Test
+    void directPearlCrossesTheActualTickBoxAfterTheTargetStrafes() {
+        var box = new net.minecraft.world.phys.AABB(-.3, 5, 11.7, .3, 6.8, 12.3);
+        var motion = new Vec3(.55, -.3, -.1);
+        var inherited = new Vec3(-.18, .45, .02);
+        var plan = directHit(box, motion, inherited, v -> v);
+        assertNotNull(plan);
+
+        var initial = plan.pearl().scale(1.5).add(inherited);
+        var start = MaceFlightPlan.position(initial, plan.tick() - 1);
+        var end = MaceFlightPlan.position(initial, plan.tick());
+        var hit = pearlHitbox(box.move(motion.scale(plan.tick())), plan.tick()).clip(start, end).orElseThrow();
+        assertEquals(0.0, hit.distanceToSqr(plan.destination()), 1e-8);
+    }
+
+    @Test
+    void directPearlAccountsForTheTargetMovingBeforeTheServerReceivesTheThrow() {
+        var box = new AABB(-.3, 4, 8.7, .3, 5.8, 9.3);
+        var motion = new Vec3(.32, -.25, 0);
+        var plan = MaceFlightPlan.directHit(new MaceFlightPlan.TargetStep(box, motion),
+            Vec3.ZERO, 3, 1.62, 3, step -> new MaceFlightPlan.TargetStep(step.box().move(motion), motion));
+        assertNotNull(plan);
+
+        var initial = plan.pearl().scale(1.5);
+        var start = MaceFlightPlan.position(initial, plan.tick() - 1);
+        var end = MaceFlightPlan.position(initial, plan.tick());
+        var target = box.move(motion.scale(plan.tick() + 3));
+        assertTrue(pearlHitbox(target, plan.tick()).clip(start, end).isPresent());
+        assertTrue(box.move(motion.scale(plan.tick())).clip(start, end).isEmpty());
+        assertTrue(target.distanceToSqr(start.add(0, 1.62, 0)) <= 9);
+    }
+
+    @Test
+    void fallingTargetSamplesRecoverItsNextStepInsteadOfItsAverageSpeed() {
+        var velocity = new Vec3(.8, -.21, .12);
+        var displacement = Vec3.ZERO;
+        for (int i = 0; i < 3; i++) {
+            displacement = displacement.add(velocity);
+            velocity = velocity.with(net.minecraft.core.Direction.Axis.Y, MaceFlightPlan.airMotion(velocity, .08).y);
+        }
+        assertEquals(0, velocity.distanceTo(
+            MaceFlightPlan.velocityAfterSample(displacement, 3, .08)), 1e-8);
+    }
+
+    private static MaceFlightPlan directHit(AABB box, Vec3 motion, Vec3 inherited, UnaryOperator<Vec3> nextMotion) {
+        return MaceFlightPlan.directHit(new MaceFlightPlan.TargetStep(box, motion), inherited, 0, 1.62, 3,
+            step -> new MaceFlightPlan.TargetStep(step.box().move(step.motion()), nextMotion.apply(step.motion())));
+    }
+
+    private static AABB pearlHitbox(AABB entity, int tick) {
+        return entity.inflate(Math.clamp((tick - 2) / 20f, 0, .3f));
     }
 
     @Test

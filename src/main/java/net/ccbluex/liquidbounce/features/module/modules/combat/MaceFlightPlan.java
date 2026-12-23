@@ -4,6 +4,10 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.Direction.Axis;
 import net.minecraft.world.phys.AABB;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.UnaryOperator;
+
 /** Discrete 1.21.11 projectile motion. All times are ticks, positions are relative to the launch eye. */
 record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
     record Intercept(Vec3 direction, int age, double error) {}
@@ -153,27 +157,99 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
         return result;
     }
 
-    // The box is relative to the throwing eye. Test the whole swept segment:
-    // a pearl can enter and leave a player hitbox within a single tick.
-    static MaceFlightPlan directHit(AABB box, Vec3 motion, Vec3 inherited, double gravity) {
-        AABB moved = box;
-        Vec3 previous = box.getCenter().subtract(position(inherited, 0));
-        double gap = previous.length();
-        for (int t = 1; t <= 50; t++) {
-            moved = moved.move(motion);
-            Vec3 offset = moved.getCenter().subtract(position(inherited, t));
-            double remaining = offset.length() - 1.5 * travel(t);
-            if (remaining <= 0) {
-                // Solve for the fractional tick when the pearl reaches the target.
-                // Sampling only whole ticks can skip the entire box during a steep fall.
-                double fraction = gap / (gap - remaining);
-                Vec3 aim = previous.lerp(offset, fraction).normalize();
-                Vec3 intercept = moved.getCenter().subtract(motion.scale(1 - fraction));
-                return new MaceFlightPlan(aim, t, intercept);
+    record TargetStep(AABB box, Vec3 motion) {}
+
+    static Vec3 velocityAfterSample(Vec3 displacement, int ticks, double gravity) {
+        Vec3 average = displacement.scale(1.0 / ticks);
+        if (gravity == 0) return average;
+        // movement(n) = (movement(0) + terminal) * drag^n - terminal
+        // The samples measure the moves already completed, so return the velocity for the next move.
+        double drag = .98F;
+        double decay = Math.pow(drag, ticks);
+        double sum = (1 - decay) / (1 - drag);
+        double terminal = gravity * drag / (1 - drag);
+        return average.with(Axis.Y, (displacement.y + ticks * terminal) / sum * decay - terminal);
+    }
+
+    // Match a fixed target box to each swept segment, including the time before the throw reaches the server.
+    static MaceFlightPlan directHit(TargetStep target, Vec3 inherited, int leadTicks, double eyeHeight, double reach,
+                                    UnaryOperator<TargetStep> advance) {
+        List<AABB> boxes = new ArrayList<>();
+        boxes.add(target.box());
+        MaceFlightPlan best = null;
+        double bestScore = -1;
+        int firstIntercept = 50;
+        for (int t = 1; t <= Math.min(50, firstIntercept + 2); t++) {
+            while (boxes.size() <= leadTicks + t + 3) {
+                target = advance.apply(target);
+                boxes.add(target.box());
             }
-            gap = remaining;
-            previous = offset;
-            if (gravity > 0) motion = airMotion(motion, gravity);
+            Vec3 baseStart = position(inherited, t - 1);
+            Vec3 baseEnd = position(inherited, t);
+            for (int offset = -1; offset <= 1; offset++) {
+                AABB box = boxes.get(Math.max(0, leadTicks + t + offset));
+                if (box.distanceToSqr(baseEnd) > Math.pow(1.5 * travel(t) + .3, 2)) continue;
+                for (int height = -1; height <= 1; height++) {
+                    Vec3 center = box.getCenter().add(0, height * box.getYsize() * .2, 0);
+                    Vec3 aim = pearlDirection(center.subtract(baseStart), center.subtract(baseEnd), t);
+                    Vec3 initial = aim.scale(1.5).add(inherited);
+                    int lastStep = t + 2;
+                    var impact = directImpact(initial, boxes, leadTicks, lastStep, eyeHeight, reach);
+                    if (impact == null) continue;
+                    // Prefer shots with room for projectile spread and one tick of snapshot jitter.
+                    double score = -impact.age() * .05;
+                    int worst = PEARL_SPREAD_SAMPLES.length;
+                    for (int jitter = -1; jitter <= 1; jitter++) {
+                        int age = Math.max(0, leadTicks + jitter);
+                        int hits = 0;
+                        for (Vec3 spread : PEARL_SPREAD_SAMPLES) {
+                            if (directImpact(initial.add(spread), boxes, age, lastStep, eyeHeight, reach) != null) {
+                                hits++;
+                            }
+                        }
+                        worst = Math.min(worst, hits);
+                        score += jitter == 0 ? 2 * hits : hits;
+                    }
+                    if (worst <= PEARL_SPREAD_SAMPLES.length / 2) continue;
+                    firstIntercept = Math.min(firstIntercept, t);
+                    score += 4 * worst;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = new MaceFlightPlan(aim, impact.age(), impact.point());
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static Vec3 pearlDirection(Vec3 from, Vec3 to, int tick) {
+        double startRadius = 1.5 * travel(tick - 1);
+        double endRadius = 1.5 * travel(tick);
+        double low = 0, high = 1;
+        for (int i = 0; i < 8; i++) {
+            double fraction = (low + high) * .5;
+            double radius = startRadius + (endRadius - startRadius) * fraction;
+            if (from.lerp(to, fraction).lengthSqr() > radius * radius) low = fraction;
+            else high = fraction;
+        }
+        return from.lerp(to, (low + high) * .5).normalize();
+    }
+
+    private record PearlImpact(int age, Vec3 point) {}
+
+    private static PearlImpact directImpact(Vec3 velocity, List<AABB> boxes, int leadTicks,
+                                             int maxAge, double eyeHeight, double reach) {
+        Vec3 start = position(velocity, 0);
+        for (int t = 1; t <= maxAge; t++) {
+            Vec3 end = position(velocity, t);
+            AABB box = boxes.get(t + leadTicks);
+            // Vanilla clips against the expanded box and requires an entry face on this step.
+            Vec3 hit = box.inflate(Math.clamp((t - 2) / 20f, 0, .3f)).clip(start, end).orElse(null);
+            if (hit != null) {
+                return box.distanceToSqr(start.add(0, eyeHeight, 0)) <= reach * reach ? new PearlImpact(t, hit) : null;
+            }
+            start = end;
         }
         return null;
     }
@@ -292,6 +368,14 @@ record MaceFlightPlan(Vec3 pearl, int tick, Vec3 destination) {
     private static final double HALF = .3125 / 2 + .3F;
     private static final double CENTER_Y = .3125 / 2 - .15F;
     private static final double SPREAD = 1.5 * .0172275;
+    private static final Vec3[] PEARL_SPREAD_SAMPLES = {
+        Vec3.ZERO, new Vec3(SPREAD, 0, 0), new Vec3(-SPREAD, 0, 0),
+        new Vec3(0, SPREAD, 0), new Vec3(0, -SPREAD, 0), new Vec3(0, 0, SPREAD), new Vec3(0, 0, -SPREAD),
+        new Vec3( SPREAD,  SPREAD,  SPREAD), new Vec3( SPREAD,  SPREAD, -SPREAD),
+        new Vec3( SPREAD, -SPREAD,  SPREAD), new Vec3( SPREAD, -SPREAD, -SPREAD),
+        new Vec3(-SPREAD,  SPREAD,  SPREAD), new Vec3(-SPREAD,  SPREAD, -SPREAD),
+        new Vec3(-SPREAD, -SPREAD,  SPREAD), new Vec3(-SPREAD, -SPREAD, -SPREAD)
+    };
     private static final Axis[] AXES = Axis.values();
 
     // Vanilla Player.causeFallDamage caps the fall at the height of the wind
