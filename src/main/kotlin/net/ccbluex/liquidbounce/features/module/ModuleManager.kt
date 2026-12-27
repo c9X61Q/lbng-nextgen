@@ -42,7 +42,7 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoWeapon
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleFakeLag
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleHitbox
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleKeepSprint
-import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoMace
+import net.ccbluex.liquidbounce.features.module.modules.combat.automace.ModuleAutoMace
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleQuickSwap
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleMaceKill
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleNoMissCooldown
@@ -517,7 +517,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSwordBlock,
             ModuleAutoShoot,
             ModuleKeepSprint,
-            ModuleAutoMace.INSTANCE,
+            ModuleAutoMace,
             ModuleQuickSwap.INSTANCE,
             ModuleMaceKill,
             ModuleSpearKill,

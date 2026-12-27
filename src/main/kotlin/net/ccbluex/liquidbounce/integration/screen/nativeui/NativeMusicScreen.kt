@@ -18,6 +18,7 @@
  */
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
+import kotlin.math.sign
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.liquidbounce.api.core.HttpClient
 import net.ccbluex.liquidbounce.utils.io.ensurePngOrConvertJpeg
@@ -890,7 +891,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             val accounts = MusicController.accounts
             if (showAccounts(accounts)) {
                 if (accountToRemove == null) {
-                    val step = kotlin.math.sign(verticalAmount).toInt()
+                    val step = sign(verticalAmount).toInt()
                     accountsScroll = MusicPage(accounts.accounts.size, accountPage(accounts).first - step,
                         Layout.accountRows).first
                 }

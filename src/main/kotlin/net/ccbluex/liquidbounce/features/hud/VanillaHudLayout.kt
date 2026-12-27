@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.features.hud
 
+import net.minecraft.world.entity.HumanoidArm
 import net.ccbluex.liquidbounce.features.misc.SelfDestruct.isDestructed
 import net.ccbluex.liquidbounce.render.withPush
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -33,7 +34,7 @@ object VanillaHudLayout {
                 HOTBAR -> {
                     val player = mc.player
                     val offhand = player?.offhandItem?.isEmpty == false
-                    val leftExtra = if (offhand && player?.mainArm == net.minecraft.world.entity.HumanoidArm.RIGHT) 29f else 0f
+                    val leftExtra = if (offhand && player?.mainArm == HumanoidArm.RIGHT) 29f else 0f
                     HudBounds(center - 91f - leftExtra, h - 23f, if (offhand) 211f else 182f, 23f)
                 }
                 STATUS -> HudBounds(center - 91f, h - 59f, 182f, 29f)

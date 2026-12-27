@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
+import kotlin.math.abs
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
 import net.ccbluex.liquidbounce.features.music.MusicSnapshot
 import net.ccbluex.liquidbounce.features.music.PlaybackMode
@@ -169,7 +170,7 @@ internal class MusicWindowPainter(
         repeat(5) { i ->
             val left = cx - 9f + i * 4f
             val wave = sin(i * 2.1f + (position % 1000) * 0.006283f)
-            val half = 2f + (2 - kotlin.math.abs(2 - i)) * 2f + (wave + 1f) * 4f * amplitude
+            val half = 2f + (2 - abs(2 - i)) * 2f + (wave + 1f) * 4f * amplitude
             roundedRect(left, cy - half, left + 2.5f, cy + half, 1.2f, musicAmber)
         }
     }
