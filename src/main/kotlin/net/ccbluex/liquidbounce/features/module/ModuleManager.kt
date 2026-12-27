@@ -517,7 +517,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSwordBlock,
             ModuleAutoShoot,
             ModuleKeepSprint,
-            ModuleAutoMace.INSTANCE,
+            ModuleAutoMace,
             ModuleQuickSwap.INSTANCE,
             ModuleMaceKill,
             ModuleSpearKill,
