@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
+import kotlin.math.abs
 import net.ccbluex.liquidbounce.features.music.MusicSnapshot
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricLine
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricTimeline
@@ -158,7 +159,7 @@ internal class MusicHudRenderer {
     }
 
     private fun CardCanvas.neighbour(value: String, center: Float) {
-        val distance = kotlin.math.abs(55f - center)
+        val distance = abs(55f - center)
         val alpha = (173f - distance * 2.25f).toInt().coerceIn(34, 170)
         val scale = 1.04f
         text(fitLyric(value, scale, TEXT_WIDTH), SCREEN_LYRIC_WIDTH / 2f, center - lineHeight(scale) / 2f,

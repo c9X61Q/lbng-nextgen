@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.music
 
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -38,7 +39,7 @@ class MusicQueueStoreTest {
 
     @Test
     fun `queue does not duplicate the module playback mode`() {
-        kotlin.test.assertFalse(MusicQueueStore.encode(listOf(first), 0).contains("\"mode\""))
+        assertFalse(MusicQueueStore.encode(listOf(first), 0).contains("\"mode\""))
         assertNull(MusicQueueStore.decode("""{"tracks":[],"mode":"SHUFFLE"}"""))
     }
 

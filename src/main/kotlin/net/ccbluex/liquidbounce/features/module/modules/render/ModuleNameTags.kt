@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.render
 
+import net.ccbluex.liquidbounce.interfaces.EntityRenderStateAddition
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
 import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
 import net.ccbluex.liquidbounce.event.handler
@@ -155,7 +156,7 @@ object ModuleNameTags : ClientModule(
             if (tag.focused) ModuleHud.accent else Colors.MUTED_TEXT, metaScale)
         replacements.add(
             mc.gameRenderer.gameRenderState().levelRenderState.entityRenderStates
-                .firstOrNull { (it as? net.ccbluex.liquidbounce.interfaces.EntityRenderStateAddition)
+                .firstOrNull { (it as? EntityRenderStateAddition)
                     ?.`liquid_bounce$getEntity`() === tag.entity }
                 ?: return
         )
