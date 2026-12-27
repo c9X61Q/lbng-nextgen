@@ -59,6 +59,7 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura.Modul
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura2.ModuleCrystalAura2
 import net.ccbluex.liquidbounce.features.module.modules.combat.elytratarget.ModuleElytraTarget
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKillAura
+import net.ccbluex.liquidbounce.features.module.modules.combat.knockbackrelease.ModuleKnockbackDelayToRelease
 import net.ccbluex.liquidbounce.features.module.modules.combat.spearkill.ModuleSpearKill
 import net.ccbluex.liquidbounce.features.module.modules.combat.tpaura.ModuleTpAura
 import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.ModuleVelocity
@@ -513,6 +514,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleSuperKnockback,
             ModuleTickBase,
             ModuleVelocity,
+            ModuleKnockbackDelayToRelease,
             ModuleBacktrack,
             ModuleSwordBlock,
             ModuleAutoShoot,
