@@ -53,6 +53,24 @@ object GlassBackdrop {
      */
     private var frame = 0
     private var capturedFrame = -1
+    private var browserRequested = false
+
+    /** The browser and the scene use different render targets. Bind the scene as a second sampler.
+     * On first use or resize, draw one normal frame while the GUI hook creates the new target. */
+    internal fun browserTextures(page: TextureSetup): TextureSetup? {
+        browserRequested = true
+        val target = blurredTarget.get() ?: return null
+        if (target.width != (mc.window.width / DOWNSAMPLE).coerceAtLeast(1) ||
+            target.height != (mc.window.height / DOWNSAMPLE).coerceAtLeast(1)
+        ) return null
+        return TextureSetup.doubleTexture(
+            page.texure0() ?: return null, page.sampler0() ?: return null,
+            target.colorTextureView ?: return null, linearSampler,
+        )
+    }
+
+    @JvmStatic
+    fun browserNeedsCapture() = browserRequested
 
     /**
      * The blurred scene as an [AbstractTexture], for the world batcher, whose draw keys bind textures by that type.
@@ -88,6 +106,7 @@ object GlassBackdrop {
      */
     @JvmStatic
     fun onGuiDraw(frostBackground: Boolean) {
+        browserRequested = false
         prepare()
         if (frostBackground && captured) {
             mc.gameRenderer.mainRenderTarget().createRenderPass({ "Glass scene backdrop" }).use { pass ->

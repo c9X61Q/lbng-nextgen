@@ -23,7 +23,6 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DOffscreenRenderer;
-import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeDeskPetScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativePositionEditorScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen;
 import net.ccbluex.liquidbounce.render.engine.GlassBackdrop;
@@ -47,13 +46,13 @@ public abstract class MixinGuiRenderer {
         // GUI state is extracted before the level renders, so this - not the screen's extraction callback - is the
         // first point in the frame where the main target holds the scene the glass has to frost.
         Minecraft client = Minecraft.getInstance();
-        if (client.gui.screen() instanceof SimpleClickGuiScreen clickGui) {
+        if (client.gui.screen() instanceof SimpleClickGuiScreen clickGui && clickGui.getUsesColdGlass()) {
             GlassBackdrop.onGuiDraw(!clickGui.isWorldMode());
             return;
         }
         // These screens blur their own surfaces and keep the rest of the scene sharp.
-        if (client.gui.screen() instanceof NativeDeskPetScreen
-            || client.gui.screen() instanceof NativePositionEditorScreen) {
+        if (client.gui.screen() instanceof NativePositionEditorScreen
+            || GlassBackdrop.browserNeedsCapture()) {
             GlassBackdrop.onGuiDraw(false);
         }
     }

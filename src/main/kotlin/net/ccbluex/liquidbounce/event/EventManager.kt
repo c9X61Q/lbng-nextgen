@@ -34,6 +34,10 @@ import net.ccbluex.liquidbounce.event.events.BlockAttackEvent
 import net.ccbluex.liquidbounce.event.events.BlockBreakingProgressEvent
 import net.ccbluex.liquidbounce.event.events.BlockChangeEvent
 import net.ccbluex.liquidbounce.event.events.BlockCountChangeEvent
+import net.ccbluex.liquidbounce.event.events.BrowserReadyEvent
+import net.ccbluex.liquidbounce.event.events.AutoGappleProgressEvent
+import net.ccbluex.liquidbounce.event.events.ComponentsUpdateEvent
+import net.ccbluex.liquidbounce.event.events.FileDropEvent
 import net.ccbluex.liquidbounce.event.events.BlockShapeEvent
 import net.ccbluex.liquidbounce.event.events.BlockSlipperinessMultiplierEvent
 import net.ccbluex.liquidbounce.event.events.BlockVelocityMultiplierEvent
@@ -258,6 +262,10 @@ internal val ALL_EVENT_CLASSES: Array<Class<out Event>> = arrayOf(
     SpaceSeperatedNamesChangeEvent::class.java,
     ClickGuiScaleChangeEvent::class.java,
     ThemeColorChangeEvent::class.java,
+    BrowserReadyEvent::class.java,
+    AutoGappleProgressEvent::class.java,
+    ComponentsUpdateEvent::class.java,
+    FileDropEvent::class.java,
     TagEntityEvent::class.java,
     MouseScrollInHotbarEvent::class.java,
     PlayerFluidCollisionCheckEvent::class.java,

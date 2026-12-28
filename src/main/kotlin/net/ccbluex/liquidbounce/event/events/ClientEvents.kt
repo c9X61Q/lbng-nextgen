@@ -32,6 +32,7 @@ import net.ccbluex.liquidbounce.config.types.list.Tagged
 import net.ccbluex.liquidbounce.event.CancellableEvent
 import net.ccbluex.liquidbounce.event.Event
 import net.ccbluex.liquidbounce.features.addon.AddonApi
+import net.ccbluex.liquidbounce.integration.theme.component.HudComponent
 import net.ccbluex.liquidbounce.features.misc.proxy.Proxy
 import net.ccbluex.liquidbounce.integration.interop.protocol.event.WebSocketEvent
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.PlayerData
@@ -43,6 +44,16 @@ import net.minecraft.world.level.block.Block
 
 @Tag("themeColorChange")
 class ThemeColorChangeEvent(val themeId: String, val name: String, val value: Color4b) : Event(), WebSocketEvent
+
+@Tag("browserReady")
+object BrowserReadyEvent : Event()
+
+@Tag("componentsUpdate")
+class ComponentsUpdateEvent(val themeId: String, val components: List<HudComponent>) : Event(), WebSocketEvent {
+    val source = "theme"
+    override val serializer get() = accessibleInteropGson
+    override val serializeAsync get() = false
+}
 
 @Deprecated(
     "The `clickGuiScaleChange` event has been deprecated.",
@@ -59,6 +70,9 @@ class ClickGuiValueChangeEvent(val configurable: ValueGroup) : Event(), WebSocke
 
 @Tag("spaceSeperatedNamesChange")
 class SpaceSeperatedNamesChangeEvent(val value: Boolean) : Event(), WebSocketEvent
+
+@Tag("autoGappleProgress")
+internal class AutoGappleProgressEvent(val progress: Float) : Event(), WebSocketEvent
 
 @Tag("clientStart")
 object ClientStartEvent : Event()

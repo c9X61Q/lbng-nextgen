@@ -66,6 +66,9 @@ import net.ccbluex.liquidbounce.features.misc.proxy.ProxyManager
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.spoofer.SpooferManager
 import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
+import net.ccbluex.liquidbounce.integration.backend.BrowserBackendManager
+import net.ccbluex.liquidbounce.integration.screen.ScreenManager
+import net.ccbluex.liquidbounce.integration.theme.ThemeManager
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.ActiveServerList
 import net.ccbluex.liquidbounce.integration.task.TaskManager
 import net.ccbluex.liquidbounce.lang.LanguageManager
@@ -401,8 +404,7 @@ object LiquidBounce : EventListener {
     /**
      * Prepares the GUI stage of the client.
      *
-     * There is no browser stage any more: the interface is native, so this only starts the interop server, loads the
-     * marketplace and brings up the background workers.
+     * Prepares the theme and browser alongside the interop server and background workers.
      */
     private suspend fun prepareGuiStage(
         dispatcher: CoroutineDispatcher
@@ -410,6 +412,8 @@ object LiquidBounce : EventListener {
         RenderSystem.assertOnRenderThread()
 
         ClientInteropServer.start()
+        ThemeManager.load()
+        ScreenManager
 
         // Preload marketplace items
         ConfigSystem.load(MarketplaceManager)
@@ -417,9 +421,13 @@ object LiquidBounce : EventListener {
         AddonInstaller.stageSubscribedAddons()
         MarketplaceManager.reloadHandlers()
 
+        BrowserBackendManager.init()
         ConfigSystem.load(GlobalManager)
 
         taskManager = TaskManager(ioScope).apply {
+            if (!ClientInteropServer.isSkipping) {
+                BrowserBackendManager.makeDependenciesAvailable(this)
+            }
             if (DeepLearningEngine.isSkipping) {
                 logger.warn("Environment variable 'LB_DEEPLEARNING_SKIP' is set to 'true'.")
             } else {
@@ -476,6 +484,7 @@ object LiquidBounce : EventListener {
 
         // Unregister all event listener and stop all running tasks
         ChunkScanner.stopThread()
+        BrowserBackendManager.stop()
         FontManager.closeGlyphManager()
         EventManager.unregisterAll()
 

@@ -21,25 +21,30 @@ package net.ccbluex.liquidbounce.injection.mixins.minecraft.client;
 
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.io.File;
 
 @Mixin(Options.class)
 public abstract class MixinOptions {
 
-    /**
-     * Hook GUI scale adjustment
-     * <p>
-     * This is used to set the default GUI scale to 2X on AUTO because the default is TOO HUGE.
-     * On WQHD and HD displays, the default GUI scale is way too big. 4K might be fine, but
-     * the majority of players are not using 4K displays.
-     */
-    @Inject(method = "guiScale", at = @At("RETURN"))
-    private void injectGuiScale(CallbackInfoReturnable<OptionInstance<Integer>> cir) {
-        if (cir.getReturnValue().get() == 0) {
-            cir.getReturnValue().set(2);
+    @Final
+    @Shadow
+    private File optionsFile;
+
+    @Final
+    @Shadow
+    private OptionInstance<Integer> guiScale;
+
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void setDefaultGuiScale(CallbackInfo ci) {
+        if (!optionsFile.isFile() && guiScale.get() == Options.AUTO_GUI_SCALE) {
+            guiScale.set(2);
         }
     }
 

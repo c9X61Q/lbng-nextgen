@@ -37,8 +37,10 @@ internal fun displayNameIsCovered(name: String): Boolean =
     name in MODULE_NAMES_ZH || name in VALUE_NAMES_ZH ||
         IDENTIFIER_WORDS.findAll(name).all { it.value.lowercase() in WORDS_ZH || it.value.all(Char::isDigit) }
 
-private fun displayName(name: String): String {
-    if (UILanguage.current != UILanguageChoice.CHINESE) return name
+private fun displayName(name: String): String =
+    if (UILanguage.current == UILanguageChoice.CHINESE) chineseDisplayName(name) else name
+
+internal fun chineseDisplayName(name: String): String {
     MODULE_NAMES_ZH[name]?.let { return it }
     VALUE_NAMES_ZH[name]?.let { return it }
 
@@ -49,6 +51,8 @@ private val IDENTIFIER_WORDS = Regex("[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\\d+")
 
 /** Exact phrases where word-by-word substitution would lose the meaning or put the words in an unnatural order. */
 private val VALUE_NAMES_ZH = mapOf(
+    "LayoutMode" to "界面布局", "Panels" to "分类面板", "Card" to "小窗口",
+    "Monet" to "莫奈取色", "ColdGlass" to "冷玻璃", "ThemeColor" to "主题色",
     "TrackRange" to "空中追踪距离", "AutoMove" to "自动移动", "SilentRotation" to "静默转头",
     "AutoSwap" to "自动切换", "ShieldSmash" to "破盾锤", "WindBurstChain" to "风爆连锤", "WindChargeClutch" to "风弹落地保护",
     "SpearChase" to "突进长矛追击", "ElytraChase" to "鞘翅追击",

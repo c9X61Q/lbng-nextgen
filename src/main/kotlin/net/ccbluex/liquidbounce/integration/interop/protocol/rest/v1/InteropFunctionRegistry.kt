@@ -22,13 +22,17 @@ package net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.route
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.accountRoutes
+import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.bongoCatRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.clientRoutes
+import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.componentRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.globalRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.localStorageRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.marketplaceConfigRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.marketplaceItemRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.marketplaceRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.moduleRoutes
+import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.musicRoutes
+import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.nativeHudRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.proxyRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.sessionRoutes
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.client.spooferRoutes
@@ -45,9 +49,13 @@ import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.worldL
 
 internal fun Route.registerInteropFunctions() = route("/api/v1/client") {
     clientRoutes()
+    componentRoutes()
+    nativeHudRoutes()
     userRoutes()
     localStorageRoutes()
     moduleRoutes()
+    musicRoutes()
+    bongoCatRoutes()
     sessionRoutes()
     accountRoutes()
     proxyRoutes()

@@ -77,6 +77,9 @@ sealed class ClientShaders(val type: ShaderType) : ShaderSource {
         val BgraPosTex = "bgra_pos_tex_color"("shaders/bgra_position_tex_color.frag")
 
         @JvmField
+        val BrowserGlass = "browser_glass"("shaders/gui/browser_glass.fsh")
+
+        @JvmField
         val FontMask = "font_mask"("shaders/font_mask.frag")
 
         @JvmField

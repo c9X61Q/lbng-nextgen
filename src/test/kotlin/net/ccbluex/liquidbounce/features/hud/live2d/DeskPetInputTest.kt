@@ -36,14 +36,14 @@ import kotlin.test.assertNull
 class DeskPetInputTest {
 
     @Test
-    fun `a released tap falls back to the key still held`() {
+    fun `releasing the active key lifts the paw with another key still held`() {
         val hand = HandKeys()
         hand.press("KeyW")
         hand.press("KeyA")
         assertEquals("KeyA", hand.current, "the tap should take the hand")
 
         hand.release("KeyA")
-        assertEquals("KeyW", hand.current, "letting the tap go should put the hand back on the held key")
+        assertNull(hand.current, "releasing the visible key should clear the hand")
 
         hand.release("KeyW")
         assertNull(hand.current, "releasing every key should lift the hand")

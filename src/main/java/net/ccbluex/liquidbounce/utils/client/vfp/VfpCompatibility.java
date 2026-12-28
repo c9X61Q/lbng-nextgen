@@ -25,6 +25,7 @@ import com.viaversion.viaversion.api.protocol.version.VersionType;
 import net.ccbluex.liquidbounce.LiquidBounce;
 import net.ccbluex.liquidbounce.utils.client.ClientProtocolVersion;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.apache.commons.lang3.ArrayUtils;
 import org.jspecify.annotations.Nullable;
@@ -65,13 +66,13 @@ public enum VfpCompatibility {
     }
 
     public void unsafeOpenVfpProtocolSelection() {
-        try {
-            var currentScreen = Minecraft.getInstance().gui.screen();
-            if (currentScreen == null) {
-                currentScreen = new TitleScreen();
-            }
+        var currentScreen = Minecraft.getInstance().gui.screen();
+        unsafeOpenVfpProtocolSelection(currentScreen == null ? new TitleScreen() : currentScreen);
+    }
 
-            ViaFabricPlus.api().screens().openViaFabricPlusScreen(currentScreen);
+    public void unsafeOpenVfpProtocolSelection(Screen parent) {
+        try {
+            ViaFabricPlus.api().screens().openViaFabricPlusScreen(parent);
         } catch (Throwable throwable) {
             LiquidBounce.INSTANCE.getLogger().error("Failed to open ViaFabricPlus screen", throwable);
         }

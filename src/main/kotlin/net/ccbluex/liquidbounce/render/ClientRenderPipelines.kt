@@ -68,6 +68,29 @@ object ClientRenderPipelines {
         withFragmentShader(ClientShaders.Fragment.BgraPosTex)
     }
 
+    object BROWSER {
+        private fun glass(name: String, bgra: Boolean) = newPipeline(name) {
+            withSnippet(RenderPipelines.GUI_TEXTURED_SNIPPET)
+            withFragmentShader(ClientShaders.Fragment.BrowserGlass)
+            withBindGroupLayout { withSampler("Sampler1") }
+            if (bgra) withShaderDefine("BROWSER_BGRA")
+            withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+        }
+
+        val Glass = glass("browser/glass", false)
+        val BgraGlass = glass("browser/bgra_glass", true)
+
+        val Texture = newPipeline("browser/texture") {
+            withSnippet(RenderPipelines.GUI_TEXTURED_SNIPPET)
+            withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+        }
+
+        val BgraTexture = newPipeline("browser/bgra_texture") {
+            bgraPosTexColorQuads()
+            withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+        }
+    }
+
     inline fun RenderPipeline.Builder.withBindGroupLayout(block: BindGroupLayout.Builder.() -> Unit) =
         this.withBindGroupLayout(BindGroupLayout.builder().apply(block).build())
 
@@ -765,6 +788,7 @@ object ClientRenderPipelines {
      */
     fun precompile() {
         GUI
+        BROWSER
 
         renderPipelines.fastIterator().forEach { (_, pipeline) ->
             gpuDevice.compilePipeline(pipeline, ClientShaders, Util.backgroundExecutor())

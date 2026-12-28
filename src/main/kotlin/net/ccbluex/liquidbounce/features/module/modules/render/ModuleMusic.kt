@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.render
 
+import net.ccbluex.liquidbounce.config.autoconfig.AutoConfig
 import net.ccbluex.liquidbounce.config.types.FileDialogMode
 import net.ccbluex.liquidbounce.event.events.ClientShutdownEvent
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
@@ -37,8 +38,10 @@ import kotlin.math.tan
 import org.joml.Quaternionf
 import net.ccbluex.liquidbounce.features.music.lyrics.WorldLyricsRenderer
 import net.ccbluex.liquidbounce.features.music.lyrics.WorldLyricsStyle
+import net.ccbluex.liquidbounce.integration.screen.impl.CustomStandaloneMinecraftScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.MusicHudRenderer
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeMusicScreen
+import net.ccbluex.liquidbounce.integration.screen.impl.MusicScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.ccbluex.liquidbounce.render.FontManager
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -86,7 +89,7 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
     internal val hud = boolean("Hud", true)
     internal val lyricsHudPosition = enumChoice("ScreenLyricsPosition", LyricsHudPosition.BOTTOM)
     internal val hudScale = float("LyricsHudScale", 0.7f, 0.4f..1.5f)
-    internal val hudOpacity = float("LyricsHudOpacity", 0.85f, 0f..1f)
+    internal val hudOpacity = float("LyricsHudOpacity", 1f, 0f..1f)
     internal val hudX = float("LyricsHudX", 0f, -1f..1f)
     internal val hudY = float("LyricsHudY", 0f, -1f..1f)
     private val hudSpectrum by boolean("HudSpectrum", true)
@@ -118,12 +121,14 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
         MusicController.setVolume(volume.get())
         // The player is the module's control surface, so switching the module on opens it. It is a window, not a mode:
         // closing it leaves the music playing, which is what a player expects from a player.
-        mc.execute {
-            if (mc.gui.screen() !is NativeMusicScreen) {
-                mc.gui.setScreen(NativeMusicScreen())
-            }
-        }
+        if (!AutoConfig.loadingNow) mc.execute { openPlayer() }
     }
+
+    internal fun openPlayer() {
+        if (!playerOpen) mc.gui.setScreen(MusicScreen.create())
+    }
+
+    private val playerOpen get() = mc.gui.screen() is NativeMusicScreen || mc.gui.screen() is MusicScreen
 
     override fun onDisabled() {
         MusicController.stop()
@@ -141,7 +146,9 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
 
     @Suppress("unused")
     private val worldRenderHandler = handler<WorldRenderEvent> { event ->
-        if (!worldLyrics.get() || mc.gui.screen() is NativeMusicScreen || mc.gui.screen() is SimpleClickGuiScreen) return@handler
+        if (!worldLyrics.get() || playerOpen || mc.gui.screen() is SimpleClickGuiScreen ||
+            mc.gui.screen() is CustomStandaloneMinecraftScreen
+        ) return@handler
         drawWorldLyrics(event, MusicController.snapshot)
     }
 
@@ -184,7 +191,6 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
         fun intersects(bounds: HudBounds) =
             (1 + x - halfWidth) * width / 2 < bounds.right && (1 + x + halfWidth) * width / 2 > bounds.left &&
                 (1 - y - halfHeight) * height / 2 < bounds.bottom && (1 - y + halfHeight) * height / 2 > bounds.top
-        if (ModuleTargetHud.visibleBounds?.let(::intersects) == true) return true
         return ModuleHud.isVisible && ClientHudElement.entries.any {
             ModuleHud.isDisplayed(it) && intersects(it.bounds(width, height))
         }
@@ -192,7 +198,9 @@ object ModuleMusic : ClientModule("Music", ModuleCategories.RENDER, aliases = li
 
     @Suppress("unused")
     private val overlayRenderHandler = handler<OverlayRenderEvent> { event ->
-        if (mc.gui.screen() !is NativeMusicScreen) drawMusicHud(event.context, MusicController.snapshot)
+        if (!playerOpen && mc.gui.screen() !is CustomStandaloneMinecraftScreen) {
+            drawMusicHud(event.context, MusicController.snapshot)
+        }
     }
 
     internal fun drawMusicHud(graphics: GuiGraphicsExtractor, snapshot: MusicSnapshot) {

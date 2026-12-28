@@ -1,0 +1,139 @@
+// Keep the upstream color roles for status, health, etc. Only the UI palette follows the seed.
+:root {
+  --seed: #4677ff;
+  --theme-light: color-mix(in srgb, var(--seed) 55%, white);
+  --accent-color: var(--seed);
+  --surface-color: #14151a;
+  --container: #1c1e25;
+  --container-high: #272a33;
+  --selected: color-mix(in srgb, var(--seed) 29%, var(--container));
+  --field: var(--container-high);
+  --glass-panel: var(--container);
+  --glass-footer: var(--container);
+  --rim: #d8efff35;
+  --frost: none;
+  --panel-top: #253951;
+  --panel-bottom: #101d2f;
+  --pool: transparent;
+  --hairline: #daefff24;
+}
+:root.monet {
+  --accent-color: var(--tone-active);
+  --theme-light: var(--tone-primary);
+  --surface-color: var(--tone-surface);
+  --container: var(--tone-container);
+  --container-high: var(--tone-high);
+  --selected: var(--tone-selected);
+  --text-color: color-mix(in oklab, white 80%, var(--tone-light));
+  --text-dimmed-color: color-mix(in oklab, #b4c7da 74%, var(--tone-light));
+  --panel-top: color-mix(in oklab, #2b425f 74%, var(--tone-panel));
+  --panel-bottom: color-mix(in oklab, #0c1b31 76%, var(--tone-shadow));
+  --pool: color-mix(in srgb, var(--tone-active) 13%, transparent);
+  --menu-main-button-accent-color: var(--tone-solid);
+  --menu-main-button-icon-background-color: var(--tone-solid);
+  --menu-main-button-icon-hover-foreground-color: var(--tone-solid);
+  --menu-icon-text-button-icon-background-color: var(--tone-solid);
+  --menu-icon-text-button-accent-color: var(--tone-solid);
+  --menu-child-button-background-color: var(--tone-solid);
+  --menu-button-background-color: var(--tone-solid);
+  --menu-list-item-hover-background-color: var(--tone-solid);
+  --clickgui-button-background-color: var(--tone-solid);
+  --clickgui-button-hover-background-color: color-mix(in srgb, var(--tone-solid) 88%, white);
+  --clickgui-slider-fill-color: var(--tone-active);
+  --clickgui-slider-handle-color: var(--tone-active);
+  --keybinds-enabled-color: var(--tone-light);
+  --arraylist-tag-color: var(--text-dimmed-color);
+}
+
+// Opaque Material surfaces are the default. Overlays and hover states may still
+// dim the area around them, but no terrain shows through a panel.
+:root:not(.cold-glass) {
+  --menu-main-button-background-color: var(--container);
+  --menu-button-container-background-color: var(--container);
+  --menu-account-header-background-color: var(--container);
+  --menu-account-switcher-background-color: var(--container-high);
+  --menu-modal-background-color: var(--container);
+  --menu-option-bar-background-color: var(--container);
+  --menu-list-background-color: var(--container);
+  --menu-header-notification-background-color: var(--container-high);
+  --menu-icon-text-button-background-color: var(--container-high);
+  --clickgui-panel-header-background-color: var(--container-high);
+  --clickgui-panel-body-background-color: var(--container);
+  --clickgui-module-settings-background-color: var(--surface-color);
+  --clickgui-module-hover-background-color: var(--container-high);
+  --clickgui-tabs-background-color: var(--container);
+  --clickgui-tab-active-background-color: var(--selected);
+  --clickgui-tab-active-border-color: transparent;
+  --clickgui-search-background-color: var(--container-high);
+  --clickgui-hud-editor-drawer-background-color: var(--container);
+  --clickgui-hud-editor-component-settings-background-color: var(--container);
+  --keybinds-background-color: var(--container-high);
+  --keybinds-header-background-color: var(--container);
+  --notification-background-color: var(--container);
+  --arraylist-background-color: var(--container);
+  --scoreboard-header-background-color: var(--container-high);
+  --scoreboard-body-background-color: var(--container);
+  --inventory-background-color: var(--container);
+  --blockcounter-background-color: var(--container);
+  --keystrokes-background-color: var(--container);
+  --effects-background-color: var(--container);
+  --hotbar-base-68-color: var(--container);
+  --tabgui-base-50-color: var(--container);
+  --tabgui-base-68-color: var(--container-high);
+  --tooltip-background-color: var(--container-high);
+
+  .menu .main-button {
+    background: var(--menu-main-button-background-color);
+    transition: background-color .15s ease;
+    &:hover { background: var(--selected); }
+  }
+  .menu .main-button, .menu .button-container, .menu .account:not(.expanded) > .header,
+  .tabbed-clickgui .panel, .hud .keybinds, .hud .notification { border-radius: 16px; }
+  .tabbed-clickgui .panel > .title { border-bottom: 0; }
+  .tabbed-clickgui .panel > .title .category { color: var(--theme-light); font-weight: 600; }
+}
+:root.cold-glass {
+  --field: #0818295c;
+  --selected: color-mix(in srgb, var(--accent-color) 22%, transparent);
+  --glass-panel: color-mix(in srgb, var(--panel-top) 83%, transparent);
+  --glass-footer: color-mix(in srgb, var(--panel-bottom) 53%, transparent);
+  --frost: blur(22px) saturate(120%);
+  --rim: #deefff43;
+  --glass-header: color-mix(in srgb, var(--panel-top) 86%, transparent);
+  --glass-body: color-mix(in srgb, var(--panel-bottom) 75%, transparent);
+  --menu-main-button-background-color: var(--glass-body);
+  --menu-button-container-background-color: var(--glass-body);
+  --menu-account-header-background-color: var(--glass-body);
+  --menu-modal-background-color: var(--glass-panel);
+  --menu-option-bar-background-color: var(--glass-panel);
+  --menu-list-background-color: var(--glass-body);
+  --clickgui-panel-header-background-color: var(--glass-header);
+  --clickgui-panel-body-background-color: var(--glass-body);
+  --clickgui-tabs-background-color: var(--glass-panel);
+  --clickgui-search-background-color: var(--glass-panel);
+  --clickgui-hud-editor-drawer-background-color: var(--glass-panel);
+  --clickgui-hud-editor-component-settings-background-color: var(--glass-panel);
+  --keybinds-background-color: var(--glass-header);
+  --keybinds-header-background-color: var(--glass-body);
+  --notification-background-color: var(--glass-body);
+  --arraylist-background-color: var(--glass-body);
+  --scoreboard-header-background-color: var(--glass-header);
+  --scoreboard-body-background-color: var(--glass-body);
+  --inventory-background-color: var(--glass-body);
+
+  .menu :is(.main-button, .button-container, .account > .header, .modal, .option-bar),
+  .tabbed-clickgui :is(.panel, .available-tabs, .search, .settings-wrapper > .settings, .component-drawer .drawer),
+  .hud :is(.notification, .keybinds, .arraylist > .module) {
+    backdrop-filter: var(--frost);
+    outline: 1px solid var(--hairline);
+    outline-offset: -1px;
+    background-image: linear-gradient(135deg, #d9f7ff0d, transparent 65%);
+  }
+  // Main buttons have their own animated hover gradient.
+  .menu .main-button {
+    background-image: linear-gradient(to left, var(--menu-main-button-background-color) 50%, var(--menu-main-button-accent-color) 50%);
+  }
+  .menu .main-button, .menu .button-container, .tabbed-clickgui .panel,
+  .hud .keybinds, .hud .notification { border-radius: 13px; }
+}
+:root.monet.cold-glass { --theme-light: var(--tone-light); }

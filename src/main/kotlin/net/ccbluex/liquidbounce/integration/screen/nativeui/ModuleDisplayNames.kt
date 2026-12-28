@@ -187,7 +187,6 @@ internal val MODULE_NAMES_ZH = mapOf(
     "CustomAmbience" to "自定义环境",
     "DamageParticles" to "伤害粒子",
     "Debug" to "调试",
-    "DeskPet" to "桌宠",
     "ESP" to "实体透视",
     "FreeCam" to "自由相机",
     "FreeLook" to "自由视角",

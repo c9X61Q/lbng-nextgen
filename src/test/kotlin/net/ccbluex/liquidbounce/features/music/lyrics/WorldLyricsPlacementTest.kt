@@ -11,8 +11,11 @@
 package net.ccbluex.liquidbounce.features.music.lyrics
 
 import net.minecraft.world.phys.Vec3
+import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WorldLyricsPlacementTest {
     @Test
@@ -62,9 +65,9 @@ class WorldLyricsPlacementTest {
         assertEquals(1f, firstPulse.first)
         assertEquals(1f, middle.first)
         assertEquals(1f, secondPulse.first)
-        kotlin.test.assertTrue(firstPulse.second > 1.3f)
+        assertTrue(firstPulse.second > 1.3f)
         assertEquals(1f, middle.second)
-        kotlin.test.assertTrue(secondPulse.second > 1.3f)
+        assertTrue(secondPulse.second > 1.3f)
 
         assertEquals(null, cue(11000))
         assertEquals(1, calls)
@@ -88,54 +91,54 @@ class WorldLyricsPlacementTest {
     @Test
     fun `the placement rejects walls and only accepts a visible point within the camera frustum`() {
         val view = LyricView(Vec3.ZERO, Vec3.Z_AXIS, Vec3.X_AXIS, Vec3.Y_AXIS, 0.75, 1.6)
-        val random = kotlin.random.Random(35)
+        val random = Random(35)
         assertEquals(null, view.pick(6.0, 0, random) { false })
         val positions = List(10) {
             checkNotNull(view.pick(6.0, 0, random) { it.z < 3.0 }).center
         }
-        kotlin.test.assertTrue(positions.distinct().size > 1)
+        assertTrue(positions.distinct().size > 1)
         for (point in positions) {
-            kotlin.test.assertTrue(point.z in 0.5..3.0)
-            kotlin.test.assertTrue(kotlin.math.abs(point.x) < point.z * 0.75 * 1.6)
-            kotlin.test.assertTrue(point.y / point.z in -0.22..0.65)
+            assertTrue(point.z in 0.5..3.0)
+            assertTrue(abs(point.x) < point.z * 0.75 * 1.6)
+            assertTrue(point.y / point.z in -0.22..0.65)
         }
     }
 
     @Test
     fun `even the ends of long lines leave space for side HUDs and the crosshair`() {
         val view = LyricView(Vec3.ZERO, Vec3.Z_AXIS, Vec3.X_AXIS, Vec3.Y_AXIS, 0.7, 16.0 / 9.0)
-        val random = kotlin.random.Random(17)
+        val random = Random(17)
         repeat(100) {
             val point = checkNotNull(view.pick(6.0, 0, random) { true }).center
-            val farEdge = kotlin.math.abs(point.x) + 0.4 * point.z
-            kotlin.test.assertTrue(farEdge <= 0.66 * point.z * 0.7 * 16.0 / 9.0)
-            kotlin.test.assertTrue(kotlin.math.abs(point.y) >= 0.16 * point.z * 0.7)
+            val farEdge = abs(point.x) + 0.4 * point.z
+            assertTrue(farEdge <= 0.66 * point.z * 0.7 * 16.0 / 9.0)
+            assertTrue(abs(point.y) >= 0.16 * point.z * 0.7)
         }
     }
 
     @Test
     fun `a nearby wall can still leave room for a readable line`() {
         val view = LyricView(Vec3.ZERO, Vec3.Z_AXIS, Vec3.X_AXIS, Vec3.Y_AXIS, 0.75, 1.6)
-        val point = checkNotNull(view.pick(16.0, 0, kotlin.random.Random(8)) { it.z < 0.9 })
-        kotlin.test.assertTrue(point.center.z in 0.35..0.9)
+        val point = checkNotNull(view.pick(16.0, 0, Random(8)) { it.z < 0.9 })
+        assertTrue(point.center.z in 0.35..0.9)
     }
 
     @Test
     fun `world lyric width is limited even for long translations up close`() {
         val scale = lyricWorldScale(0.025f, 3.5f, 180f, 9500f)
-        kotlin.test.assertTrue(scale * 9500f <= 3.5f * 0.81f)
-        kotlin.test.assertTrue(lyricWorldScale(0.025f, 3.5f, 180f, 500f) * 180f < 0.32f)
+        assertTrue(scale * 9500f <= 3.5f * 0.81f)
+        assertTrue(lyricWorldScale(0.025f, 3.5f, 180f, 500f) * 180f < 0.32f)
     }
 
     @Test
     fun `small window respects user scale and clamps offsets to visible area`() {
         val regular = screenLyricBounds(640f, 360f, ScreenLyricsDock.BOTTOM)
-        kotlin.test.assertTrue(regular.right - regular.x < 240f)
+        assertTrue(regular.right - regular.x < 240f)
         val small = screenLyricBounds(640f, 360f, ScreenLyricsDock.BOTTOM, 0.5f, 0f, 0f)
-        kotlin.test.assertTrue(small.scale < regular.scale)
+        assertTrue(small.scale < regular.scale)
         for (dock in ScreenLyricsDock.entries) {
             val moved = screenLyricBounds(320f, 240f, dock, 1.5f, -1f, 1f)
-            kotlin.test.assertTrue(moved.x >= 0 && moved.right <= 320f && moved.y >= 0 && moved.bottom <= 240f)
+            assertTrue(moved.x >= 0 && moved.right <= 320f && moved.y >= 0 && moved.bottom <= 240f)
         }
     }
 

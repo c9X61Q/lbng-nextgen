@@ -44,6 +44,8 @@ import net.ccbluex.liquidbounce.config.gson.serializer.ModeValueGroupSerializer
 import net.ccbluex.liquidbounce.config.gson.serializer.SupplierSerializer
 import net.ccbluex.liquidbounce.config.gson.serializer.TaggedSerializer
 import net.ccbluex.liquidbounce.config.gson.serializer.ValueGroupSerializer
+import net.ccbluex.liquidbounce.config.gson.serializer.ReadOnlyComponentSerializer
+import net.ccbluex.liquidbounce.integration.theme.component.HudComponent
 import net.ccbluex.liquidbounce.config.gson.serializer.minecraft.ItemStackSerializer
 import net.ccbluex.liquidbounce.config.gson.serializer.minecraft.ScreenSerializer
 import net.ccbluex.liquidbounce.config.gson.serializer.minecraft.ServerInfoSerializer
@@ -133,6 +135,7 @@ internal val accessibleInteropGson: Gson = GsonBuilder()
     .registerTypeAdapter(ModeValueGroup::class.java, ModeValueGroupSerializer.INTEROP_SERIALIZER)
     .registerTypeHierarchyAdapter(ValueGroup::class.java, ValueGroupSerializer.INTEROP_SERIALIZER)
     .registerTypeHierarchyAdapter(Alignment::class.javaObjectType, AlignmentAdapter)
+    .registerTypeHierarchyAdapter(HudComponent::class.java, ReadOnlyComponentSerializer)
     .create()
 
 /**

@@ -18,16 +18,17 @@
  */
 package net.ccbluex.liquidbounce.gametest
 
-import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.config.ConfigSystem
+import net.ccbluex.liquidbounce.features.hud.live2d.BongoCatModelImport
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DModel
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDeskPet
-import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeDeskPetScreen
 import net.minecraft.resources.Identifier
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Comparator
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class DeskPetModelGameTest : SingleplayerGameTest({
     run("time set noon")
@@ -77,50 +78,6 @@ class DeskPetModelGameTest : SingleplayerGameTest({
         }
         context.takeScreenshot("desk-pet-external-model")
 
-        fun clickDesign(point: FloatArray) {
-            val physical = client { minecraft ->
-                val screen = minecraft.gui.screen() as NativeDeskPetScreen
-                val frame = screen.windowFrameForTest()
-                Pair(
-                    (frame[0] + point[0] * frame[2]) * minecraft.window.width / screen.width.toDouble(),
-                    (frame[1] + point[1] * frame[2]) * minecraft.window.height / screen.height.toDouble(),
-                )
-            }
-            context.input.setCursorPos(physical.first, physical.second)
-            ticks(1)
-            context.input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT)
-            ticks(1)
-            context.input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT)
-            ticks(2)
-        }
-
-        client { it.gui.setScreen(NativeDeskPetScreen()) }
-        ticks(4)
-        val modelRow = client {
-            (it.gui.screen() as NativeDeskPetScreen).rowCentreForTest("Model")!!
-        }
-        clickDesign(modelRow)
-        val standardChoice = client {
-            (it.gui.screen() as NativeDeskPetScreen).choiceCentreForTest("Standard")
-                ?: error("The Model row did not open its choices")
-        }
-        clickDesign(standardChoice)
-        check(client { ModuleDeskPet.currentModelForTest() == ModuleDeskPet.PetModel.STANDARD }) {
-            "Clicking Standard in the Model popup did not change the model"
-        }
-        clickDesign(modelRow)
-        val customChoice = client {
-            (it.gui.screen() as NativeDeskPetScreen).choiceCentreForTest("Custom: TestPet")
-                ?: error("The external model was missing from the Model popup")
-        }
-        clickDesign(customChoice)
-        check(client { ModuleDeskPet.currentModelForTest() == custom }) {
-            "Clicking the external model in the Model popup did not select it"
-        }
-        context.takeScreenshot("desk-pet-model-popup")
-        client { it.gui.setScreen(null) }
-        ticks(3)
-
         val saved = client { ConfigSystem.serializeValueGroup(ModuleDeskPet) }
         client {
             ModuleDeskPet.selectModelForTest(ModuleDeskPet.PetModel.STANDARD)
@@ -130,6 +87,43 @@ class DeskPetModelGameTest : SingleplayerGameTest({
             "The config round-trip did not restore the external model"
         }
         ticks(5)
+
+        val archive = Files.createTempFile("BongoCatKeyboard", ".zip")
+        val converted = try {
+            val files = mapOf(
+                "config.json" to """{"keyboard":{"lefthand":[[87]],"righthand":[[76]]}}""".toByteArray(),
+                "img/keyboard/lefthand/0.png" to resource("live2d/bongocat/standard/resources/left-keys/keyw.png"),
+                "img/keyboard/righthand/0.png" to resource("live2d/bongocat/standard/resources/left-keys/keyw.png"),
+            )
+            ZipOutputStream(Files.newOutputStream(archive)).use { zip ->
+                for ((path, bytes) in files) {
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+                Files.walk(directory).use { paths ->
+                    paths.filter(Files::isRegularFile).forEach { file ->
+                        val relative = directory.relativize(file).joinToString("/")
+                        zip.putNextEntry(ZipEntry("img/keyboard/cat_model/$relative"))
+                        Files.copy(file, zip)
+                        zip.closeEntry()
+                    }
+                }
+            }
+            BongoCatModelImport.install(archive, directory.parent)
+        } finally {
+            Files.deleteIfExists(archive)
+        }
+        try {
+            check(client { ModuleDeskPet.selectImportedModel(converted) } != null) { "The Mver model failed to load" }
+            awaitClient("converted Mver input layers", 60) {
+                ModuleDeskPet.modelForTest()?.hasKeyLayer(Live2DModel.Side.LEFT, "KeyW") == true &&
+                    ModuleDeskPet.modelForTest()?.hasKeyLayer(Live2DModel.Side.RIGHT, "KeyL") == true
+            }
+        } finally {
+            client { ModuleDeskPet.selectModelForTest(custom) }
+            deleteTree(converted)
+        }
 
         client { ModuleDeskPet.enabled = false }
         deleteTree(directory)

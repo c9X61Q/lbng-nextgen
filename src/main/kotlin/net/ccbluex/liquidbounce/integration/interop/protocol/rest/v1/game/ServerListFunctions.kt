@@ -46,13 +46,18 @@ import net.ccbluex.liquidbounce.integration.interop.forbidden
 import net.ccbluex.liquidbounce.integration.interop.internalServerError
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.ActiveServerList.pingThemAll
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.ActiveServerList.serverList
+import net.ccbluex.liquidbounce.integration.screen.CustomScreenType
+import net.ccbluex.liquidbounce.integration.screen.impl.CustomStandaloneMinecraftScreen
 import net.ccbluex.liquidbounce.utils.client.ServerObserver
 import net.ccbluex.liquidbounce.utils.client.logger
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.minecraft.SharedConstants
+import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.layouts.LinearLayout
 import net.minecraft.client.gui.screens.ConnectScreen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
+import net.minecraft.client.gui.screens.multiplayer.SafetyScreen
 import net.minecraft.client.multiplayer.ServerData
 import net.minecraft.client.multiplayer.ServerData.ServerPackStatus
 import net.minecraft.client.multiplayer.ServerList
@@ -113,13 +118,35 @@ private fun Route.postConnect() = post("/connect") {
     data class ServerConnectRequest(val address: String)
 
     val serverConnectRequest = call.receive<ServerConnectRequest>()
+    if (!withContext(Dispatchers.Main) { mc.allowsMultiplayer() }) {
+        call.forbidden("Multiplayer is unavailable for this account")
+    }
     val serverInfo = serverList.getByAddress(serverConnectRequest.address)
         ?: ServerData("Unknown Server", serverConnectRequest.address, ServerData.Type.OTHER)
 
     val serverAddress = ServerAddress.parseString(serverInfo.ip)
 
     mc.execute {
-        ConnectScreen.startConnecting(JoinMultiplayerScreen(TitleScreen()), mc, serverAddress, serverInfo, false, null)
+        val title = TitleScreen()
+        val fromTitle = (mc.gui.screen() as? CustomStandaloneMinecraftScreen)?.screenType == CustomScreenType.TITLE
+        val parent = if (fromTitle) title else JoinMultiplayerScreen(title)
+        val connect = { ConnectScreen.startConnecting(parent, mc, serverAddress, serverInfo, false, null) }
+        if (fromTitle && !mc.options.skipMultiplayerWarning) {
+            mc.gui.setScreen(object : SafetyScreen(title) {
+                override fun addFooterButtons() = LinearLayout.horizontal().spacing(8).apply {
+                    addChild(Button.builder(CommonComponents.GUI_PROCEED) {
+                        if (stopShowing?.selected() == true) {
+                            mc.options.skipMultiplayerWarning = true
+                            mc.options.save()
+                        }
+                        connect()
+                    }.build())
+                    addChild(Button.builder(CommonComponents.GUI_BACK) { onClose() }.build())
+                }
+            })
+        } else {
+            connect()
+        }
     }
     call.respond(HttpStatusCode.NoContent)
 }

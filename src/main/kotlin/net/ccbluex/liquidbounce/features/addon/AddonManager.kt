@@ -29,7 +29,9 @@ import net.ccbluex.liquidbounce.features.marketplace.MarketplaceManager
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.features.module.ModuleManager
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
+import net.ccbluex.liquidbounce.integration.backend.BrowserBackendManager
 import net.ccbluex.liquidbounce.lang.LanguageManager
+import net.ccbluex.liquidbounce.utils.client.ClientPlatform
 import net.ccbluex.liquidbounce.utils.client.clientLogger
 import net.ccbluex.liquidbounce.utils.client.error.QuickFixes
 import net.fabricmc.loader.api.FabricLoader
@@ -86,7 +88,10 @@ object AddonManager {
             addon.container = container
             val isBundled = container.containingMod.map { it.metadata.id == ENTRYPOINT }.orElse(false)
 
-            if (disableAll && !isBundled || disabled.any { it.equals(id, true) }) {
+            if (id == "liquidbounce-wry" && ClientPlatform.current == ClientPlatform.ANDROID) {
+                addon.state = AddonState.DISABLED
+                logger.info("Skipping the desktop Wry add-on on Android.")
+            } else if (disableAll && !isBundled || disabled.any { it.equals(id, true) }) {
                 addon.state = AddonState.DISABLED
                 logger.info("Skipping add-on '$id' ($DISABLE_PROPERTY)")
             } else {
@@ -212,6 +217,11 @@ object AddonManager {
             step("marketplace handler for $type") { MarketplaceManager.unregisterHandler(type, handler) }
         }
         addon.registeredItemHandlers.clear()
+
+        addon.registeredBrowserBackends.forEach { provider ->
+            step("browser backend ${provider.id}") { BrowserBackendManager.unregisterBackend(provider) }
+        }
+        addon.registeredBrowserBackends.clear()
 
         addon.registeredQuickFixes.forEach { quickFix ->
             step("quick fix ${quickFix.description}") { QuickFixes.unregister(quickFix) }

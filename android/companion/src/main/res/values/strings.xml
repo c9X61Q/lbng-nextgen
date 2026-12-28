@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">LiquidBounce Companion</string>
+    <string name="port">Game port</string>
+    <string name="code">Pairing code</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="invalid_port">Enter a port from 1 to 65535.</string>
+    <string name="invalid_code">Enter the eight digits shown in the game.</string>
+    <string name="idle">Start LiquidBounce and enter the details shown in the game.</string>
+    <string name="connecting">Connecting to the game…</string>
+    <string name="loading">Loading the menu…</string>
+    <string name="connected">Menu ready. Return to Minecraft.</string>
+    <string name="failed">Connection failed. Check the port and pairing code, then retry.</string>
+    <string name="lost">Game connection closed.</string>
+    <string name="notification">LiquidBounce menu connection</string>
+</resources>

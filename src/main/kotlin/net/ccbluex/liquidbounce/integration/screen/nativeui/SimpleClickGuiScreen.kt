@@ -88,7 +88,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
     }
     private val modules = ModuleManager.toList()
     private val modulesByCategory = modules.groupBy { it.category.tag }
-    private val actions = listOf("hud", "english", "chinese", "positions", "pet", "music", "world")
+    private val actions = listOf("hud", "english", "chinese", "positions", "music", "world")
 
     private var filteredModules = emptyList<ClientModule>()
     private var selectedResult = 0
@@ -139,6 +139,7 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
 
     val isTextInputActive: Boolean get() = searchFocused || valueEditor != null
     val isWorldMode: Boolean get() = (forceWorld || ModuleClickGui.nativeWorldSpace) && mc.level != null
+    val usesColdGlass: Boolean get() = ModuleClickGui.coldGlass
     internal val capturesKeyboard: Boolean get() = isTextInputActive
     internal val expandedModuleName: String? get() = expandedModule?.name
 
@@ -706,7 +707,6 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         "english" -> "English"
         "chinese" -> "中文"
         "positions" -> ui(Strings.POSITIONS)
-        "pet" -> ui(Strings.DESK_PET)
         "music" -> ui(Strings.MUSIC)
         else -> if (UILanguage.current == UILanguageChoice.CHINESE) {
             "世界模式：${if (isWorldMode) "开" else "关"}"
@@ -1209,9 +1209,8 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             "english" -> UILanguage.set(UILanguageChoice.ENGLISH)
             "chinese" -> UILanguage.set(UILanguageChoice.CHINESE)
             "positions" -> mc.execute { mc.gui.setScreen(NativePositionEditorScreen()) }
-            "pet" -> mc.execute { mc.gui.setScreen(NativeDeskPetScreen()) }
             "music" -> mc.execute {
-                if (ModuleMusic.enabled) mc.gui.setScreen(NativeMusicScreen()) else ModuleMusic.enabled = true
+                if (ModuleMusic.enabled) ModuleMusic.openPlayer() else ModuleMusic.enabled = true
             }
             "world" -> {
                 val world = !isWorldMode
@@ -1558,7 +1557,6 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val region = worldValueRegions.firstOrNull { it.panel == tag && it.value.name == valueName } ?: return null
         return floatArrayOf(region.row.left, region.row.top, region.row.right, region.row.bottom)
     }
-    internal fun openDeskPetForTest() = runAction("pet")
     internal fun resetForTest() {
         worldSession.aimOverride = null
         activeSlider = null

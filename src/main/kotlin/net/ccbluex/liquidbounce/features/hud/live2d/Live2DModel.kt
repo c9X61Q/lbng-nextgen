@@ -30,6 +30,8 @@ import net.ccbluex.liquidbounce.utils.client.clientLogger
 import net.minecraft.client.gui.render.TextureSetup
 import net.minecraft.resources.Identifier
 import java.io.InputStream
+import java.io.ByteArrayOutputStream
+import java.nio.channels.Channels
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
@@ -97,7 +99,12 @@ internal class Live2DModel private constructor(
      */
     val lockMotions: Set<String>,
     val expressions: Map<String, Live2DExpression>,
+    val atlasPng: ByteArray,
 ) {
+
+    val web by lazy { BongoCatMesh(this, keyLayers) }
+    val isBundledMascot: Boolean get() = directory.namespace == "liquidbounce" &&
+        directory.path.startsWith("live2d/bongocat/")
 
     fun newInstance(): Moc3Instance = Moc3Instance(model)
 
@@ -113,8 +120,18 @@ internal class Live2DModel private constructor(
      * pet samples input inside its render handler, a single key press took the whole frame down with it - which is
      * exactly why the pet looked dead while the keyboard was being used.
      */
-    fun keyLayer(side: Side, name: String): Live2DLayer? =
-        keyLayers["${side.folder}/${name.lowercase()}"]
+    fun keyLayer(side: Side, name: String): Live2DLayer? = keyLayerName(side, name)?.let(keyLayers::get)
+
+    fun keyLayerName(side: Side, name: String): String? {
+        val key = "${side.folder}/${name.lowercase()}"
+        val fallback = "${side.folder}/fn"
+        return when {
+            key in keyLayers -> key
+            name.length in 2..3 && name.startsWith('F') && name.substring(1).toIntOrNull() in 1..12 &&
+                fallback in keyLayers -> fallback
+            else -> null
+        }
+    }
 
     /** Whether the model has a layer for [name] on [side]. */
     fun hasKeyLayer(side: Side, name: String): Boolean = keyLayer(side, name) != null
@@ -195,6 +212,7 @@ internal class Live2DModel private constructor(
                     model, packed.pageVBase, packed.pageVScale, packed.pageUScale,
                     packed.texture, packed.layers.remove("background"), packed.layers, eyeBlink, motions,
                     idleMotions, lockMotions, expressions,
+                    ByteArrayOutputStream().also { atlas.writeToChannel(Channels.newChannel(it)) }.toByteArray(),
                 )
             } finally {
                 pages.forEach(NativeImage::close)

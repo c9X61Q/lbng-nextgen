@@ -28,6 +28,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.http.content.staticFiles
+import io.ktor.server.http.content.staticResources
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
@@ -41,12 +42,14 @@ import io.ktor.server.websocket.webSocket
 import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.config.gson.interopGson
 import net.ccbluex.liquidbounce.features.marketplace.MarketplaceManager
+import net.ccbluex.liquidbounce.integration.companion.androidCompanionRoutes
 import net.ccbluex.liquidbounce.integration.interop.middleware.AuthPlugin
 import net.ccbluex.liquidbounce.integration.interop.middleware.isWebSocketAuthenticated
 import net.ccbluex.liquidbounce.integration.interop.protocol.event.SocketEventListener
 import net.ccbluex.liquidbounce.integration.interop.protocol.event.WebSocketSessionManager
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.registerInteropFunctions
 import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.respondJsonWriter
+import net.ccbluex.liquidbounce.integration.theme.ThemeManager
 import net.ccbluex.liquidbounce.utils.client.env
 import net.ccbluex.liquidbounce.utils.client.error.ErrorHandler
 import net.ccbluex.liquidbounce.utils.client.logger
@@ -73,7 +76,7 @@ object ClientInteropServer {
     val AUTH_CODE: String = env("LB_INTEROP_AUTH_CODE", "net.ccbluex.liquidbounce.interop.authCode")
         ?: RandomStringUtils.secure().nextAlphanumeric(16)
 
-    val url get() = "http://127.0.0.1:$port"
+    val url get() = "http://localhost:$port"
 
     private val openRequests = ConcurrentHashMap<ApplicationCall, Long>()
 
@@ -155,10 +158,10 @@ object ClientInteropServer {
 
                     rootResponse()
 
+                    androidCompanionRoutes()
                     registerInteropFunctions()
 
-                    // Marketplace artifacts are still served; there is no theme folder or single-page application
-                    // any more, because the interface is native and no page is loaded.
+                    staticResources(ThemeManager.ROUTE, ThemeManager.RESOURCES)
                     staticFiles("/marketplace", MarketplaceManager.marketplaceRoot)
                 }
             }

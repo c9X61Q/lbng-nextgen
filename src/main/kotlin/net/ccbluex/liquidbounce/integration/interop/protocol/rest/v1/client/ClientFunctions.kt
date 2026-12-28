@@ -26,15 +26,11 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
-import io.ktor.server.routing.put
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.withContext
 import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.api.services.client.ClientUpdate.update
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.config.types.FileDialogMode
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.integration.interop.badRequest
 import net.ccbluex.liquidbounce.integration.interop.forbidden
 import net.ccbluex.liquidbounce.integration.interop.notFound
@@ -51,6 +47,7 @@ private fun Route.getClientInfo() = get("/info") {
     call.respond(JsonObject().apply {
         addProperty("os", Util.getPlatform().telemetryName())
         addProperty("gameVersion", mc.launchedVersion)
+        addProperty("language", mc.options.languageCode)
         addProperty("clientVersion", LiquidBounce.clientVersion)
         addProperty("clientName", LiquidBounce.CLIENT_NAME)
         addProperty("development", LiquidBounce.IN_DEVELOPMENT)
@@ -90,18 +87,6 @@ private fun Route.getUpdateInfo() = get("/update") {
 // POST /api/v1/client/exit
 private fun Route.postExit() = post("/exit") {
     mc.stop()
-    call.respond(HttpStatusCode.NoContent)
-}
-
-// PUT /api/v1/client/hud-editor
-private fun Route.putHudEditorState() = put("/hud-editor") {
-    data class Request(val selected: Boolean)
-    val selected = call.receive<Request>().selected
-
-    withContext(Dispatchers.Main) {
-        // The HUD editor was a browser view; the native HUD has no separate editing mode.
-        @Suppress("UNUSED_EXPRESSION") selected
-    }
     call.respond(HttpStatusCode.NoContent)
 }
 
@@ -181,7 +166,7 @@ internal fun Route.clientRoutes() {
     getClientInfo()
     getUpdateInfo()
     postExit()
-    putHudEditorState()
+    screenRoutes()
     getWindowInfo()
     postOpenLink()
     postBrowsePath()

@@ -1,0 +1,76 @@
+{
+  "id": "liquidbounce",
+  "name": "LiquidBounce",
+  "version": "0.1.0",
+  "authors": ["CCBlueX"],
+  "splash": {
+    "animation": "splash/animation.json",
+    "background": "#181a1b",
+    "text": "#ffffff",
+    "accent": "#4677ff"
+  },
+  "colors": {
+    "Accent": "#4677ff",
+    "Tint": "#000000"
+  },
+  "screens": [
+    "clickgui",
+    "music",
+    "title",
+    "proxymanager",
+    "multiplayer",
+    "altmanager",
+    "customize",
+    "singleplayer"
+  ],
+  "overlays": [
+    "basicmenu",
+    "hud",
+    "inventory",
+    "container",
+    "connecting",
+    "disconnected",
+    "browser"
+  ],
+  "components": [
+    "Watermark",
+    "TabGui",
+    "ArrayList",
+    "Notifications",
+    "Hotbar",
+    "Scoreboard",
+    "ArmorItems",
+    "InventoryStatistics",
+    "Inventory",
+    "CraftingInventory",
+    "EnderChestInventory",
+    "TargetHud",
+    "BlockCounter",
+    "Effects",
+    "Keystrokes",
+    "Taco",
+    "Image",
+    "Text",
+    "KeyBinds",
+    "ClosedCaptions"
+  ],
+  "fonts": [
+    "Inter-Black.ttf",
+    "Inter-Bold.ttf",
+    "Inter-ExtraBold.ttf",
+    "Inter-ExtraLight.ttf",
+    "Inter-Light.ttf",
+    "Inter-Medium.ttf",
+    "Inter-Regular.ttf",
+    "Inter-SemiBold.ttf",
+    "Inter-Thin.ttf"
+  ],
+  "nativeFont": "Inter Medium",
+  "backgrounds": [
+    {
+      "name": "background",
+      "types": ["frag", "png"]
+    }
+  ],
+  "values": []
+}

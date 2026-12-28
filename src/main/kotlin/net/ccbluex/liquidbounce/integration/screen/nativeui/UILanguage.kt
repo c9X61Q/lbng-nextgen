@@ -95,7 +95,6 @@ enum class Strings(val english: String, val chinese: String) {
 
     // ---- card contents ----
     MUSIC("Music", "音乐"),
-    DESK_PET("Desk pet", "桌宠"),
     SETTINGS("Settings", "设置"),
     TRACKS("tracks", "首曲目"),
     SETTINGS_COUNT("%d settings", "%d 项设置"),
@@ -202,8 +201,6 @@ enum class Strings(val english: String, val chinese: String) {
         "左键修改 · 右键恢复 · Esc 关闭窗口"),
 
     // ---- desk pet window ----
-    DESK_PET_TITLE("DESK PET", "桌宠"),
-    DESK_PET_SUBTITLE("What you tune here is what the pet does in the game", "这里调的就是桌宠在游戏里的表现"),
     SCREEN_SECTION("SCREEN", "画面"),
     SCREEN_HINT("drag the pet · right click resets", "拖动桌宠 · 右键复位"),
 

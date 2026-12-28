@@ -23,6 +23,7 @@ import net.ccbluex.liquidbounce.features.blink.BlinkManager
 import net.ccbluex.liquidbounce.features.command.CommandManager
 import net.ccbluex.liquidbounce.features.global.viewmodel.GlobalSettingsViewModel
 import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguage
+import net.ccbluex.liquidbounce.integration.backend.browser.GlobalBrowserSettings
 import net.ccbluex.liquidbounce.lang.LanguageManager
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 
@@ -37,6 +38,7 @@ object GlobalManager : Config("Settings") {
         treeAll(
             LanguageManager,
             UILanguage,
+            GlobalBrowserSettings,
             BlinkManager,
             RotationManager,
             CommandManager.GlobalSettings,

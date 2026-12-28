@@ -27,6 +27,9 @@ internal class HudElementLayout(name: String, showVisibility: Boolean = true) : 
         get() = zoom.get()
         set(value) { zoom.set(value.coerceIn(0.5f, 2f)) }
 
+    val xFraction get() = horizontal.get()
+    val yFraction get() = vertical.get()
+
     val isDefault get() = horizontal.get() < 0f && vertical.get() < 0f && scale == 1f
 
     fun position(default: HudBounds, screenWidth: Float, screenHeight: Float): HudBounds {
@@ -39,8 +42,12 @@ internal class HudElementLayout(name: String, showVisibility: Boolean = true) : 
     }
 
     fun move(bounds: HudBounds, x: Float, y: Float, screenWidth: Float, screenHeight: Float) {
-        horizontal.set(fraction(x, screenWidth - bounds.width))
-        vertical.set(fraction(y, screenHeight - bounds.height))
+        setPosition(fraction(x, screenWidth - bounds.width), fraction(y, screenHeight - bounds.height))
+    }
+
+    fun setPosition(x: Float, y: Float) {
+        horizontal.set(x)
+        vertical.set(y)
     }
 
     fun resetGeometry() {

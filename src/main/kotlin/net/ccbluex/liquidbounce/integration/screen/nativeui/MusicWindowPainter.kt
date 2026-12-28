@@ -19,6 +19,7 @@ import net.ccbluex.liquidbounce.render.drawTriangle
 import net.minecraft.client.renderer.texture.AbstractTexture
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import net.ccbluex.liquidbounce.integration.screen.nativeui.MusicWindowLayout as Layout
@@ -31,12 +32,12 @@ internal fun musicTime(millis: Long): String {
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
-private val ink = Color4b(24, 23, 21)
-internal val musicAmber = Color4b(255, 193, 112)
-private val warmWhite = Color4b(251, 245, 234)
+private val ink = Color4b(22, 24, 31)
+internal val musicAmber get() = WorldClickGuiStyle.accent
+private val warmWhite = Color4b(244, 245, 250)
 private val hairline = warmWhite.alpha(27)
 internal val musicColors = LiquidGlass.Window.copy(
-    text = warmWhite, textSecondary = Color4b(218, 211, 200), textMuted = Color4b(165, 159, 149),
+    text = warmWhite, textSecondary = Color4b(209, 214, 228), textMuted = Color4b(166, 173, 190),
 )
 
 @Suppress("TooManyFunctions")
@@ -48,8 +49,8 @@ internal class MusicWindowPainter(
 
     fun background() {
         roundedRect(-3f, 4f, 643f, 486f, 20f, Color4b.BLACK.alpha(62))
-        roundedRect(0f, 0f, 640f, 480f, 17f, Color4b(34, 33, 30), ink, warmWhite.alpha(47))
-        roundedRect(10f, 10f, 236f, 372f, 12f, Color4b(58, 49, 40), Color4b(37, 35, 32))
+        roundedRect(0f, 0f, 640f, 480f, 17f, ink)
+        roundedRect(10f, 10f, 236f, 372f, 12f, WorldClickGuiStyle.fallback)
         quad(23f, 330f, 223f, 331f, hairline)
         quad(251f, 52f, 620f, 53f, hairline)
         quad(20f, 378f, 620f, 379f, hairline)
@@ -169,7 +170,7 @@ internal class MusicWindowPainter(
         repeat(5) { i ->
             val left = cx - 9f + i * 4f
             val wave = sin(i * 2.1f + (position % 1000) * 0.006283f)
-            val half = 2f + (2 - kotlin.math.abs(2 - i)) * 2f + (wave + 1f) * 4f * amplitude
+            val half = 2f + (2 - abs(2 - i)) * 2f + (wave + 1f) * 4f * amplitude
             roundedRect(left, cy - half, left + 2.5f, cy + half, 1.2f, musicAmber)
         }
     }
