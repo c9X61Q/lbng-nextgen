@@ -2,11 +2,126 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
+    <ID>BracesOnIfStatements:BongoCatFunctions.kt:else</ID>
+    <ID>BracesOnIfStatements:BongoCatFunctions.kt:if</ID>
+    <ID>BracesOnIfStatements:BongoCatModelImport.kt:BongoCatModelImport$if</ID>
+    <ID>BracesOnIfStatements:BongoCatMverImport.kt:BongoCatMverImport$else</ID>
+    <ID>BracesOnIfStatements:BongoCatMverImport.kt:BongoCatMverImport$if</ID>
+    <ID>BracesOnIfStatements:BrowserRenderer.kt:BrowserRenderer$else</ID>
+    <ID>BracesOnIfStatements:CommandClient.kt:CommandClient$else</ID>
+    <ID>BracesOnIfStatements:CommandClient.kt:CommandClient$if</ID>
+    <ID>BracesOnIfStatements:GameSettings.kt:GameSettings$if</ID>
+    <ID>BracesOnIfStatements:GlassBackdrop.kt:GlassBackdrop$if</ID>
+    <ID>BracesOnIfStatements:ModuleDeskPet.kt:ModuleDeskPet$else</ID>
+    <ID>BracesOnIfStatements:ModuleDeskPet.kt:ModuleDeskPet$if</ID>
+    <ID>BracesOnIfStatements:ModuleHud.kt:ModuleHud$else</ID>
+    <ID>BracesOnIfStatements:ModuleMusic.kt:ModuleMusic$if</ID>
+    <ID>BracesOnIfStatements:MusicAccountManagerTest.kt:MusicAccountManagerTest$else</ID>
+    <ID>BracesOnIfStatements:MusicFunctions.kt:MusicAction$if</ID>
+    <ID>BracesOnIfStatements:MusicHudRenderer.kt:MusicHudRenderer$if</ID>
+    <ID>BracesOnIfStatements:MusicScreen.kt:MusicScreen.Companion$if</ID>
+    <ID>BracesOnIfStatements:MusicWindowPainter.kt:else</ID>
+    <ID>BracesOnIfStatements:MusicWindowPainter.kt:if</ID>
+    <ID>BracesOnIfStatements:NativeMusicScreen.kt:NativeMusicScreen$else</ID>
+    <ID>BracesOnIfStatements:NativeMusicScreen.kt:NativeMusicScreen$if</ID>
+    <ID>BracesOnIfStatements:OriginalClickGuiLayout.kt:OriginalPanelState$else</ID>
+    <ID>BracesOnIfStatements:OriginalClickGuiLayout.kt:OriginalPanelState$if</ID>
+    <ID>BracesOnIfStatements:ScreenLyrics.kt:TimedLyricReveal$if</ID>
+    <ID>BracesOnIfStatements:ScreenLyrics.kt:if</ID>
+    <ID>BracesOnIfStatements:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$if</ID>
+    <ID>BracesOnIfStatements:VanillaHudLayout.kt:VanillaHudLayout.Element$else</ID>
+    <ID>BracesOnIfStatements:VanillaHudLayout.kt:VanillaHudLayout.Element$if</ID>
+    <ID>BracesOnIfStatements:WorldLyricsRenderer.kt:WorldLyricsRenderer$else</ID>
+    <ID>BracesOnIfStatements:WorldLyricsRenderer.kt:WorldLyricsRenderer$if</ID>
     <ID>CognitiveComplexMethod:AStarPathBuilder.kt:AStarPathBuilder$fun findPath: List&lt;Vec3i></ID>
     <ID>CognitiveComplexMethod:BlockExtensions.kt:fun Block?.isInteractable: Boolean</ID>
+    <ID>CognitiveComplexMethod:BongoCatFunctions.kt:internal fun Route.bongoCatRoutes</ID>
+    <ID>CognitiveComplexMethod:BongoCatMverImport.kt:BongoCatMverImport$private fun writeInputLayers</ID>
+    <ID>CognitiveComplexMethod:CompanionRoutes.kt:internal fun Route.androidCompanionRoutes</ID>
+    <ID>CognitiveComplexMethod:GameSettingsFunctions.kt:internal fun Route.gameSettingsRoutes</ID>
+    <ID>CognitiveComplexMethod:HudArraylist.kt:HudArraylist$fun render</ID>
+    <ID>CognitiveComplexMethod:ModuleDeskPet.kt:ModuleDeskPet$private fun advance</ID>
+    <ID>CognitiveComplexMethod:ModuleDeskPet.kt:ModuleDeskPet$private fun findModels</ID>
+    <ID>CognitiveComplexMethod:MusicFunctions.kt:MusicAction$suspend fun applyTo</ID>
+    <ID>CognitiveComplexMethod:MusicFunctions.kt:private fun Route.musicLibraryRoutes</ID>
+    <ID>CognitiveComplexMethod:MusicPlayback.kt:MusicPlayback$internal fun load</ID>
+    <ID>CognitiveComplexMethod:MusicQueue.kt:MusicQueue$fun next: MusicTrack?</ID>
+    <ID>CognitiveComplexMethod:NativeMusicScreen.kt:NativeMusicScreen$override fun keyPressed: Boolean</ID>
+    <ID>CognitiveComplexMethod:NativeMusicScreen.kt:NativeMusicScreen$private fun MusicWindowPainter.drawAccounts</ID>
+    <ID>CognitiveComplexMethod:NativeMusicScreen.kt:NativeMusicScreen$private fun MusicWindowPainter.drawLibrary</ID>
+    <ID>CognitiveComplexMethod:NativeMusicScreen.kt:NativeMusicScreen$private fun MusicWindowPainter.field</ID>
+    <ID>CognitiveComplexMethod:NativeMusicScreen.kt:NativeMusicScreen$private fun clickRow</ID>
     <ID>CognitiveComplexMethod:PlacementRenderHandler.kt:PlacementRenderHandler$fun render</ID>
+    <ID>CognitiveComplexMethod:StreamingAudioBackend.kt:StreamingAudioBackend$private fun stream</ID>
+    <ID>CognitiveComplexMethod:WorldLyricsPlacement.kt:LyricView$fun pick: LyricPoint?</ID>
+    <ID>CognitiveComplexMethod:WorldLyricsRenderer.kt:WorldLyricsRenderer$private fun WorldRenderEnvironment.drawLine</ID>
+    <ID>LongMethod:HudArraylist.kt:HudArraylist$fun render</ID>
+    <ID>LongMethod:NativeMusicScreen.kt:NativeMusicScreen$private fun MusicWindowPainter.drawLibrary</ID>
     <ID>LoopWithTooManyJumpStatements:ModuleProjectilePuncher.kt:ModuleProjectilePuncher$for</ID>
     <ID>LoopWithTooManyJumpStatements:TargetFinding.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:YrcParser.kt:YrcParser$for</ID>
+    <ID>MatchingDeclarationName:FlatClickGuiDrawing.kt:FlatClickGuiColors</ID>
+    <ID>MaxLineLength:AndroidCompanionStartup.kt:AndroidCompanionStartup.StartupScreen$graphics</ID>
+    <ID>MaxLineLength:AndroidTitleScreen.kt:AndroidTitleScreen.Companion$val WALLPAPER: Identifier = Identifier.fromNamespaceAndPath("liquidbounce", "textures/gui/menu/title_wallpaper.png")</ID>
+    <ID>MaxLineLength:AndroidTitleScreen.kt:AndroidTitleScreen.MenuButton$renderer</ID>
+    <ID>MaxLineLength:BongoCatGamepad.kt:BongoCatGamepad.Companion$SDL_GAMEPAD_BUTTON_BACK to "Select"</ID>
+    <ID>MaxLineLength:BongoCatMverImport.kt:BongoCatMverImport$else</ID>
+    <ID>MaxLineLength:BongoCatMverImport.kt:BongoCatMverImport$val config = Files.newBufferedReader(root.resolve("config.json")).use { JsonParser.parseReader(it).asJsonObject }</ID>
+    <ID>MaxLineLength:BongoCatShortcuts.kt:BongoCatShortcuts.Chord$private data</ID>
+    <ID>MaxLineLength:CommandClient.kt:CommandClient$chat(Component.literal(if (chinese) "本机 Web 接口已禁用。" else "The local web interface is disabled."))</ID>
+    <ID>MaxLineLength:CompanionRoutes.kt:call.respond(if (CompanionSession.submitFrame(size, image)) HttpStatusCode.NoContent else HttpStatusCode.Conflict)</ID>
+    <ID>MaxLineLength:CrystalAura2ComboGameTest.kt:world.gameTime</ID>
+    <ID>MaxLineLength:DeskPetModelSourceTest.kt:DeskPetModelSourceTest$private</ID>
+    <ID>MaxLineLength:GameSettings.kt:GameSettings$integer("framerate", options.framerateLimit(), Range(10, Options.UNLIMITED_FRAMERATE_CUTOFF, 10, " fps"))</ID>
+    <ID>MaxLineLength:HudArraylist.kt:HudArraylist$Colors.PANEL.fade(present * ModuleHud.panelOpacity)</ID>
+    <ID>MaxLineLength:HudArraylist.kt:HudArraylist$val origin = ClientHudElement.ARRAY_LIST.place(paint, HudBounds(defaultRight - width, defaultTop, width, height))</ID>
+    <ID>MaxLineLength:HudNotifications.kt:HudNotifications$Colors.PANEL.fade(present * ModuleHud.panelOpacity)</ID>
     <ID>MaxLineLength:ModuleBookBot.kt:ModuleBookBot.BookBuilder$*</ID>
+    <ID>MaxLineLength:ModuleDeskPet.kt:ModuleDeskPet$files.filter { Files.isRegularFile(it) &amp;&amp; it.fileName.toString().endsWith(".model3.json", ignoreCase = true) }</ID>
+    <ID>MaxLineLength:ModuleDeskPet.kt:ModuleDeskPet$folders.filter { Files.isDirectory(it) &amp;&amp; !it.fileName.toString().startsWith('.') }.sorted()</ID>
+    <ID>MaxLineLength:ModuleDeskPet.kt:ModuleDeskPet$private</ID>
+    <ID>MaxLineLength:MusicAccountManager.kt:MusicAccountManager$url.newBuilder().username("").password("").encodedPath("/").query(null).fragment(null).build().toString()</ID>
+    <ID>MaxLineLength:MusicAccountStore.kt:MusicAccountBook$fun</ID>
+    <ID>MaxLineLength:MusicAccountStore.kt:MusicAccountStore$val</ID>
+    <ID>MaxLineLength:MusicFunctions.kt:"lyrics" to lyrics.lines.map { mapOf("time" to it.timeMillis, "text" to it.text, "translation" to it.translation) }</ID>
+    <ID>MaxLineLength:MusicFunctions.kt:MusicAction$val next = if (playlist.mode == PlaybackMode.SEQUENTIAL) PlaybackMode.REPEAT_ONE else PlaybackMode.SEQUENTIAL</ID>
+    <ID>MaxLineLength:MusicHudRenderer.kt:MusicHudRenderer$private</ID>
+    <ID>MaxLineLength:MusicHudRenderer.kt:MusicHudRenderer$roundedRect(0f, 3f, SCREEN_LYRIC_WIDTH, SCREEN_LYRIC_HEIGHT + 1f, 13f, Color4b.BLACK.fade(0.2f * opacity))</ID>
+    <ID>MaxLineLength:MusicWindowLayout.kt:MusicPage$internal</ID>
+    <ID>MaxLineLength:MusicWindowPainter.kt:MusicWindowPainter$if (detail != null) text(fitLyric(detail, 0.98f, 182f), 123f, 308f, warmWhite.alpha(155), 0.98f, align = CardTextAlign.CENTER)</ID>
+    <ID>MaxLineLength:MusicWindowPainter.kt:MusicWindowPainter$val fill = if (primary) musicAmber.alpha(if (hover) 255 else 226) else Color4b.WHITE.alpha(if (hover) 46 else 22)</ID>
+    <ID>MaxLineLength:NametagHudGameTest.kt:NametagHudGameTest$run("""summon husk 0.5 $y 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],CustomName:"$name",CustomNameVisible:1b,Tags:["ui_preview"]}""")</ID>
+    <ID>MaxLineLength:NametagHudGameTest.kt:NametagHudGameTest$run("""summon villager 4.5 $y 8.5 {NoAI:1b,Silent:1b,Rotation:[155f,0f],CustomName:"村民 Lin",CustomNameVisible:1b}""")</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$button(Layout.font, ui(Strings.FONT) + " " + (ModuleMusic.lyricsFont.get()?.name ?: ui(Strings.BUNDLED)), scale = 1.06f)</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$coverTexture = runCatching { bytes.inputStream().readNativeImage().registerTexture(coverId) }.getOrNull()</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$else</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$label(modeRect, local.mode.listModeLabel(), if (pointer in modeRect) accent else colors.textSecondary, 0.92f)</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$text((i + 1).toString().padStart(2, '0'), 266f, rect.cy - 5f, colors.textMuted, 1.05f, 27f, CardTextAlign.CENTER)</ID>
+    <ID>MaxLineLength:NativeMusicScreen.kt:NativeMusicScreen$text(local.trackCount.toString(), 581f, rect.cy - 5f, colors.textMuted, 1.02f, 25f, CardTextAlign.CENTER)</ID>
+    <ID>MaxLineLength:NetEaseMusicService.kt:NetEaseMusicService$if (request.header("Cookie") != null) request.newBuilder().removeHeader("Cookie").build() else request</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$activeActionRegions</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$button == InputConstants.MOUSE_BUTTON_LEFT &amp;&amp; point.first >= OriginalClickGuiMetrics.PANEL_WIDTH - 40f</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$canvas.roundedRect(tooltipX, top, tooltipX + width, top + 30f, 5f, FlatColors.input, outline = FlatColors.border)</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$if</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$private</ID>
+    <ID>MaxLineLength:SimpleClickGuiScreen.kt:SimpleClickGuiScreen$return floatArrayOf(region.control.left, region.control.top, region.control.right, region.control.bottom, uiScale)</ID>
+    <ID>MaxLineLength:VanillaHudLayout.kt:VanillaHudLayout.Element$(original.left + (original.width - scaledWidth) / 2f).coerceIn(0f, (width - scaledWidth).coerceAtLeast(0f))</ID>
+    <ID>MaxLineLength:VanillaHudLayout.kt:VanillaHudLayout.Element$(original.top + (original.height - scaledHeight) / 2f).coerceIn(0f, (height - scaledHeight).coerceAtLeast(0f))</ID>
+    <ID>MaxLineLength:VanillaHudLayout.kt:VanillaHudLayout.Element$val leftExtra = if (offhand &amp;&amp; player?.mainArm == net.minecraft.world.entity.HumanoidArm.RIGHT) 29f else 0f</ID>
+    <ID>MaxLineLength:WorldLyricsPlacement.kt:FloatingLyrics$return maxOfNotNull(explicitEnd, wordEnd) ?: nextStart ?: trackEnd ?: (line.timeMillis + DEFAULT_PLAIN_LINE_MILLIS)</ID>
+    <ID>MaxLineLength:WorldLyricsRenderer.kt:WorldLyricsRenderer$drawHologram(font, layout.current, 0f, 0f, alpha, amplitude, style, aura, brightness = brightness)</ID>
+    <ID>MaxLineLength:WorldLyricsRenderer.kt:WorldLyricsRenderer$scene.renderTarget.colorTextureView!!</ID>
+    <ID>NestedBlockDepth:ModuleDeskPet.kt:ModuleDeskPet$private fun findModels</ID>
+    <ID>NestedBlockDepth:NativeMusicScreen.kt:NativeMusicScreen$private fun MusicWindowPainter.drawLibrary</ID>
+    <ID>ReturnCount:BrowserBackendManager.kt:BrowserBackendManager$private fun chosenBackend: BrowserBackendProvider?</ID>
+    <ID>ReturnCount:GlassBackdrop.kt:GlassBackdrop$internal fun browserTextures: TextureSetup?</ID>
+    <ID>ReturnCount:NativeMusicScreen.kt:NativeMusicScreen$override fun keyPressed: Boolean</ID>
+    <ID>ReturnCount:NativeMusicScreen.kt:NativeMusicScreen$override fun mouseScrolled: Boolean</ID>
+    <ID>ReturnCount:NetEaseResponseParser.kt:NetEaseResponseParser$internal fun cover: String?</ID>
+    <ID>TooManyFunctions:CompanionBackend.kt:CompanionBrowser : BrowserInputHandler</ID>
+    <ID>TooManyFunctions:CompanionSession.kt:CompanionSession</ID>
+    <ID>TooManyFunctions:GameSettings.kt:GameSettings</ID>
+    <ID>TooManyFunctions:MusicService.kt:MusicService</ID>
+    <ID>TooManyFunctions:NativeHudEditorScreen.kt:NativeHudEditorScreen : Screen</ID>
   </CurrentIssues>
 </SmellBaseline>

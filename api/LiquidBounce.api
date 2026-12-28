@@ -645,6 +645,7 @@ public abstract class net/ccbluex/liquidbounce/features/addon/LiquidBounceAddon 
 	public fun onStopping ()V
 	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
 	public fun parent ()Lnet/ccbluex/liquidbounce/event/EventListener;
+	public final fun registerBrowserBackend (Lnet/ccbluex/liquidbounce/integration/backend/BrowserBackendProvider;)V
 	public final fun registerCategory (Lnet/ccbluex/liquidbounce/features/module/ModuleCategory;)Lnet/ccbluex/liquidbounce/features/module/ModuleCategory;
 	public final fun registerCommand (Lnet/ccbluex/liquidbounce/features/command/CommandRegistrar;)V
 	public final fun registerCommandNodes (Ljava/util/Collection;)V
@@ -783,14 +784,6 @@ public final class net/ccbluex/liquidbounce/features/hud/VanillaHudTweak : java/
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lnet/ccbluex/liquidbounce/features/hud/VanillaHudTweak;
 	public static fun values ()[Lnet/ccbluex/liquidbounce/features/hud/VanillaHudTweak;
-}
-
-public final class net/ccbluex/liquidbounce/features/hud/target/HealthResolver : net/ccbluex/liquidbounce/event/EventListener {
-	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
-	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
-	public fun on (Ljava/lang/Class;Ljava/util/function/Consumer;)Ljava/lang/AutoCloseable;
-	public fun on (Ljava/lang/Class;SLjava/util/function/Consumer;)Ljava/lang/AutoCloseable;
-	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
 }
 
 public abstract interface class net/ccbluex/liquidbounce/features/marketplace/MarketplaceItemHandler {
@@ -1000,6 +993,185 @@ public final class net/ccbluex/liquidbounce/features/module/modules/render/Modul
 	public final fun sync ()V
 }
 
+public abstract interface class net/ccbluex/liquidbounce/integration/backend/BrowserBackend {
+	public abstract fun createBrowser (Ljava/lang/String;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserSettings;SZLnet/ccbluex/liquidbounce/integration/backend/input/InputAcceptor;)Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;
+	public static synthetic fun createBrowser$default (Lnet/ccbluex/liquidbounce/integration/backend/BrowserBackend;Ljava/lang/String;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserSettings;SZLnet/ccbluex/liquidbounce/integration/backend/input/InputAcceptor;ILjava/lang/Object;)Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;
+	public abstract fun getBrowsers ()Ljava/util/List;
+	public abstract fun getSupportsIncognito ()Z
+	public abstract fun isInitialized ()Z
+	public abstract fun makeDependenciesAvailable (Lnet/ccbluex/liquidbounce/integration/task/TaskManager;Lkotlin/jvm/functions/Function0;)V
+	public fun release ()V
+	public abstract fun start ()V
+	public abstract fun stop ()V
+	public abstract fun update ()V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/BrowserBackend$DefaultImpls {
+	public static synthetic fun createBrowser$default (Lnet/ccbluex/liquidbounce/integration/backend/BrowserBackend;Ljava/lang/String;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserSettings;SZLnet/ccbluex/liquidbounce/integration/backend/input/InputAcceptor;ILjava/lang/Object;)Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;
+	public static fun release (Lnet/ccbluex/liquidbounce/integration/backend/BrowserBackend;)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/BrowserBackendManager : net/ccbluex/liquidbounce/event/EventListener {
+	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;Ljava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;SLjava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public final fun registerBackend (Lnet/ccbluex/liquidbounce/integration/backend/BrowserBackendProvider;)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/BrowserBackendManagerKt {
+	public static final fun isBrowserSkipped ()Z
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/BrowserBackendProvider : net/ccbluex/liquidbounce/config/types/list/Tagged {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCreate ()Lkotlin/jvm/functions/Function0;
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSelectable ()Z
+	public fun getTag ()Ljava/lang/String;
+	public fun getTagAliases ()Ljava/util/List;
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/BrowserTexture : java/lang/Record {
+	public fun <init> (Lnet/minecraft/client/gui/render/TextureSetup;IIZFFFF)V
+	public synthetic fun <init> (Lnet/minecraft/client/gui/render/TextureSetup;IIZFFFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun bgra ()Z
+	public final fun component1 ()Lnet/minecraft/client/gui/render/TextureSetup;
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()Z
+	public final fun component5 ()F
+	public final fun component6 ()F
+	public final fun component7 ()F
+	public final fun component8 ()F
+	public final fun copy (Lnet/minecraft/client/gui/render/TextureSetup;IIZFFFF)Lnet/ccbluex/liquidbounce/integration/backend/BrowserTexture;
+	public static synthetic fun copy$default (Lnet/ccbluex/liquidbounce/integration/backend/BrowserTexture;Lnet/minecraft/client/gui/render/TextureSetup;IIZFFFFILjava/lang/Object;)Lnet/ccbluex/liquidbounce/integration/backend/BrowserTexture;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public final fun height ()I
+	public final fun textureSetup ()Lnet/minecraft/client/gui/render/TextureSetup;
+	public fun toString ()Ljava/lang/String;
+	public final fun u1 ()F
+	public final fun u2 ()F
+	public final fun v1 ()F
+	public final fun v2 ()F
+	public final fun width ()I
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/backends/external/ExternalSystemBrowserBackend : net/ccbluex/liquidbounce/event/EventListener, net/ccbluex/liquidbounce/integration/backend/BrowserBackend {
+	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;Ljava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;SLjava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
+}
+
+public abstract interface class net/ccbluex/liquidbounce/integration/backend/browser/Browser : java/lang/AutoCloseable {
+	public abstract fun forceReload ()V
+	public fun getInputListener ()Lnet/ccbluex/liquidbounce/integration/backend/input/InputListener;
+	public abstract fun getPriority ()S
+	public abstract fun getState ()Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserState;
+	public abstract fun getTexture ()Lnet/ccbluex/liquidbounce/integration/backend/BrowserTexture;
+	public abstract fun getUrl ()Ljava/lang/String;
+	public abstract fun getViewport ()Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;
+	public abstract fun getVisible ()Z
+	public abstract fun goBack ()V
+	public abstract fun goForward ()V
+	public abstract fun invalidate ()V
+	public abstract fun isIncognito ()Z
+	public abstract fun isInitialized ()Z
+	public abstract fun reload ()V
+	public abstract fun setPriority (S)V
+	public abstract fun setUrl (Ljava/lang/String;)V
+	public abstract fun setViewport (Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;)V
+	public abstract fun setVisible (Z)V
+	public abstract fun toString ()Ljava/lang/String;
+	public abstract fun update (II)V
+	public static synthetic fun update$default (Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;IIILjava/lang/Object;)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/browser/Browser$DefaultImpls {
+	public static fun getInputListener (Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;)Lnet/ccbluex/liquidbounce/integration/backend/input/InputListener;
+	public static synthetic fun update$default (Lnet/ccbluex/liquidbounce/integration/backend/browser/Browser;IIILjava/lang/Object;)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/browser/BrowserRenderer : java/lang/AutoCloseable, net/ccbluex/liquidbounce/event/EventListener {
+	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;Ljava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;SLjava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
+}
+
+public class net/ccbluex/liquidbounce/integration/backend/browser/BrowserSettings : net/ccbluex/liquidbounce/config/types/group/ValueGroup {
+	public fun <init> (ILjava/lang/Runnable;)V
+	public synthetic fun <init> (ILjava/lang/Runnable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCurrentFps ()I
+	public final fun getFps ()Lnet/ccbluex/liquidbounce/config/types/Value;
+}
+
+public abstract class net/ccbluex/liquidbounce/integration/backend/browser/BrowserState {
+	public final fun isCompleted ()Z
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport : java/lang/Record {
+	public fun <init> (IIIIZ)V
+	public synthetic fun <init> (IIIIZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()Z
+	public final fun copy (IIIIZ)Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;
+	public static synthetic fun copy$default (Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;IIIIZILjava/lang/Object;)Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun fullScreen ()Z
+	public static final fun fullscreen ()Lnet/ccbluex/liquidbounce/integration/backend/browser/BrowserViewport;
+	public final fun getScaledDimensions (F)Lorg/joml/Vector2ic;
+	public final fun getZoomLevel (F)D
+	public fun hashCode ()I
+	public final fun height ()I
+	public fun toString ()Ljava/lang/String;
+	public final fun transform (DD)Lorg/joml/Vector2dc;
+	public final fun transformMouse (DDF)Lorg/joml/Vector2ic;
+	public final fun width ()I
+	public final fun x ()I
+	public final fun y ()I
+}
+
+public abstract interface class net/ccbluex/liquidbounce/integration/backend/input/InputAcceptor {
+	public abstract fun acceptsInput ()Z
+}
+
+public abstract interface class net/ccbluex/liquidbounce/integration/backend/input/InputHandler {
+	public abstract fun charTyped (I)V
+	public fun filesDropped (Ljava/util/List;DD)V
+	public abstract fun keyPressed (III)V
+	public abstract fun keyReleased (III)V
+	public abstract fun mouseClicked (DDI)V
+	public abstract fun mouseMoved (DD)V
+	public abstract fun mouseReleased (DDI)V
+	public abstract fun mouseScrolled (DDD)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/input/InputHandler$DefaultImpls {
+	public static fun filesDropped (Lnet/ccbluex/liquidbounce/integration/backend/input/InputHandler;Ljava/util/List;DD)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/backend/input/InputListener : java/lang/AutoCloseable, net/ccbluex/liquidbounce/event/EventListener {
+	public final fun acceptsInputAt (DD)Z
+	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;Ljava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun on (Ljava/lang/Class;SLjava/util/function/Consumer;)Ljava/lang/AutoCloseable;
+	public fun onTick (Ljava/lang/Runnable;)Ljava/lang/AutoCloseable;
+}
+
 public final class net/ccbluex/liquidbounce/integration/interop/protocol/rest/v1/game/ActiveServerList : net/ccbluex/liquidbounce/event/EventListener {
 	public fun after (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
 	public fun every (ILjava/lang/Runnable;)Ljava/lang/AutoCloseable;
@@ -1055,6 +1227,37 @@ public class net/ccbluex/liquidbounce/integration/task/type/Task {
 	public final fun setCompleted (Z)V
 	public final fun setJob (Lkotlinx/coroutines/Job;)V
 	public final fun setProgress (F)V
+}
+
+public abstract class net/ccbluex/liquidbounce/integration/theme/component/HudComponent : net/ccbluex/liquidbounce/config/types/group/ToggleableValueGroup {
+	public fun <init> (Ljava/lang/String;ZLnet/ccbluex/liquidbounce/utils/render/Alignment;[Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLnet/ccbluex/liquidbounce/utils/render/Alignment;[Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAlignment ()Lnet/ccbluex/liquidbounce/utils/render/Alignment;
+	public final fun getComponentDescription ()Ljava/lang/String;
+	public final fun getId ()Ljava/util/UUID;
+	public final fun getTweaks ()[Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public final fun getZIndex ()I
+	protected final fun registerComponentListen (Lnet/ccbluex/liquidbounce/config/types/group/ValueGroup;)V
+	public final fun resetAlignment ()V
+	public final fun setZIndex (I)V
+}
+
+public final class net/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak : java/lang/Enum, net/ccbluex/liquidbounce/config/types/list/Tagged {
+	public static final field DISABLE_CROSSHAIR Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_EXP_BAR Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_HELD_ITEM_TOOL_TIP Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_LOCATOR_BAR Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_OVERLAY_MESSAGE Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_SCOREBOARD Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_STATUS_BAR Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_STATUS_EFFECT_OVERLAY Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field DISABLE_SUBTITLE_OVERLAY Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static final field TWEAK_HOTBAR Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public fun getTag ()Ljava/lang/String;
+	public fun getTagAliases ()Ljava/util/List;
+	public static fun valueOf (Ljava/lang/String;)Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
+	public static fun values ()[Lnet/ccbluex/liquidbounce/integration/theme/component/HudComponentTweak;
 }
 
 public final class net/ccbluex/liquidbounce/lang/LanguageKt {

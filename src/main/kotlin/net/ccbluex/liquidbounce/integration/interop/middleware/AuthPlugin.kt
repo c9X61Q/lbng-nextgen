@@ -21,7 +21,9 @@ package net.ccbluex.liquidbounce.integration.interop.middleware
 import io.ktor.http.Cookie
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.request.path
 import io.ktor.server.websocket.WebSocketServerSession
+import net.ccbluex.liquidbounce.integration.companion.isCompanionPairRequest
 import net.ccbluex.liquidbounce.integration.interop.unauthorized
 import net.ccbluex.liquidbounce.utils.client.logger
 
@@ -38,6 +40,7 @@ val AuthPlugin = createApplicationPlugin(name = "AuthPlugin", createConfiguratio
 
     onCall { call ->
         val code = pluginConfig.authCode ?: return@onCall
+        if (call.isCompanionPairRequest()) return@onCall
 
         val codeParam = call.request.queryParameters[AuthConfig.AUTH_CODE_PARAM]
 
@@ -45,7 +48,7 @@ val AuthPlugin = createApplicationPlugin(name = "AuthPlugin", createConfiguratio
             return@onCall
         }
 
-        logger.warn("[Interop] Unauthenticated request to ${call.request.local.method.value} ${call.request.local.uri}")
+        logger.warn("[Interop] Unauthenticated request to ${call.request.local.method.value} ${call.request.path()}")
         call.unauthorized("Authentication required")
     }
 

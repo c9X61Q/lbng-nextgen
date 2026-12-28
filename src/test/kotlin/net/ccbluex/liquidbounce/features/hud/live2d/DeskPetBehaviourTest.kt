@@ -20,7 +20,6 @@ package net.ccbluex.liquidbounce.features.hud.live2d
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import net.ccbluex.liquidbounce.features.module.modules.render.deskPetLook
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,7 +30,7 @@ import kotlin.test.assertTrue
 /**
  * The mascot's behaviour as the reference desktop runtime defines it, checked on the rig and the settings file.
  *
- * Three things decide whether the pet looks like the original: which way it turns when the camera does, how far it
+ * Three things decide whether the pet looks like the original: which way it follows the pointer, how far it
  * turns - the rig's own range, not a constant - and what it is allowed to do on its own. All three are checked here,
  * where a wrong sign or an invented range shows up as a failing assertion instead of as a cat that stares at the sky.
  */
@@ -47,37 +46,33 @@ class DeskPetBehaviourTest {
             .bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
 
     @Test
-    fun `looking right turns the head right and looking down turns it down`() {
-        // Minecraft's yaw grows to the left, its pitch grows downwards. The artwork's head is the other way round
-        // vertically, so the two horizontal axes share a sign and the vertical one must not.
-        val left = deskPetLook(yRot = 90f, xRot = 0f)
-        assertTrue(left.first > 0f, "turning left should aim the head left, got ${left.first}")
-
-        val right = deskPetLook(yRot = -90f, xRot = 0f)
-        assertTrue(right.first < 0f, "turning right should aim the head right, got ${right.first}")
-
-        val up = deskPetLook(yRot = 0f, xRot = -90f)
-        assertTrue(up.second > 0f, "looking up should lift the head, got ${up.second}")
-
-        val down = deskPetLook(yRot = 0f, xRot = 90f)
-        assertTrue(down.second < 0f, "looking down should drop the head, got ${down.second}")
+    fun `captured pointer follows relative mouse motion and returns to center on reset`() {
+        val pointer = BongoCatPointer()
+        pointer.move(250.0, 125.0, 1000, 500)
+        assertEquals(-0.5f to -0.5f, pointer.capturedLook(1f))
+        pointer.move(-500.0, -250.0, 1000, 500)
+        assertEquals(0.5f to 0.5f, pointer.capturedLook(1f))
+        pointer.reset()
+        assertEquals(0f to 0f, pointer.capturedLook(1f))
     }
 
     @Test
-    fun `a half turn and straight down reach the ends of the input range`() {
-        assertEquals(1f, deskPetLook(180f, 0f).first)
-        assertEquals(-1f, deskPetLook(-180f, 0f).first)
-        assertEquals(1f, deskPetLook(0f, -90f).second)
-        assertEquals(-1f, deskPetLook(0f, 90f).second)
+    fun `captured pointer stays inside the window after a large move`() {
+        val pointer = BongoCatPointer()
+        pointer.move(-1900.0, 1200.0, 1000, 500)
+        assertEquals(1f to -1f, pointer.capturedLook(1f))
+        pointer.move(100.0, -50.0, 1000, 500)
+        assertEquals(0.8f, pointer.capturedLook(1f).first, 0.0001f)
+        assertEquals(-0.8f, pointer.capturedLook(1f).second, 0.0001f)
     }
 
     @Test
     fun `look sensitivity scales and clamps both axes`() {
-        val gentle = deskPetLook(90f, 45f, 0.5f)
-        assertEquals(0.25f, gentle.first)
-        assertEquals(-0.25f, gentle.second)
-        assertEquals(0f to 0f, deskPetLook(90f, 45f, 0f))
-        assertEquals(1f to -1f, deskPetLook(180f, 90f, 2f))
+        val pointer = BongoCatPointer()
+        pointer.move(-250.0, 125.0, 1000, 500)
+        assertEquals(0.25f to -0.25f, pointer.capturedLook(0.5f))
+        assertEquals(0f to 0f, pointer.capturedLook(0f))
+        assertEquals(1f to -1f, pointer.capturedLook(4f))
     }
 
     @Test

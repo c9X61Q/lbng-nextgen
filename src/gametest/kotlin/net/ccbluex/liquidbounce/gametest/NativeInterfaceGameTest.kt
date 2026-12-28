@@ -21,8 +21,7 @@ package net.ccbluex.liquidbounce.gametest
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNameTags
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTargetHud
+import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
 import net.ccbluex.liquidbounce.features.music.MusicController
 import net.ccbluex.liquidbounce.features.music.MusicTrack
 import net.ccbluex.liquidbounce.features.music.PlaybackMode
@@ -41,12 +40,12 @@ import javax.imageio.ImageIO
 import kotlin.math.abs
 
 /**
- * The interface's own controls, and the two overlays that hang on a target.
+ * The interface's own controls and the name tag overlay.
  *
  * What this pins down:
  * - the interface card manages which category cards exist, in both modes;
  * - the music module opens its own 4:3 window, and that window renders;
- * - name tags and the target HUD draw over an entity, with a plate that changes the frame.
+ * - name tags draw over an entity and change the frame.
  */
 class NativeInterfaceGameTest : SingleplayerGameTest({
     val y = origin.y
@@ -125,10 +124,8 @@ class NativeInterfaceGameTest : SingleplayerGameTest({
         client { it.gui.setScreen(null) }
         ticks(4)
 
-        // ---- name tags and the target HUD over an entity ----
-        // A target the overlays can hang on. It is added locally, the way the other overlay tests build their fixtures:
-        // a remote player two blocks in front of the camera, at the same height.
-        val targetId = client { mc ->
+        // Add a local remote-player fixture two blocks in front of the camera, at the same height.
+        client { mc ->
             val level = checkNotNull(mc.level)
             val player = checkNotNull(mc.player)
             val remote = RemotePlayer(
@@ -142,28 +139,21 @@ class NativeInterfaceGameTest : SingleplayerGameTest({
             remote.setItemSlot(EquipmentSlot.FEET, ItemStack(Items.LEATHER_BOOTS))
             remote.setPos(player.x, player.y, player.z + 2.0)
             level.addEntity(remote)
-            remote.id
         }
         ticks(6)
-        // Both switches on, then both off, with the entity still standing: the only pixels that may change are the
-        // overlays themselves, which is what makes this a test of the overlays rather than of the entity.
         val plain = ImageIO.read(context.takeScreenshot("native-interface-overlays-off").toFile())
-        client {
-            ModuleNameTags.enabled = true
-            ModuleTargetHud.enabled = true
-        }
+        client { ModuleNametags.enabled = true }
         ticks(8)
         val withOverlays = ImageIO.read(context.takeScreenshot("native-interface-overlays").toFile())
         ImageIO.write(
             withOverlays, "png", File("../../reports/hud/original-overlays.png").apply { parentFile.mkdirs() },
         )
         check(differentPixels(withOverlays, plain) > 300) {
-            "The name tag and target HUD drew nothing over the entity"
+            "The name tag drew nothing over the entity"
         }
     } finally {
         client {
-            ModuleNameTags.enabled = false
-            ModuleTargetHud.enabled = false
+            ModuleNametags.enabled = false
             ModuleMusic.enabled = false
             ModuleClickGui.setCategoryVisible("Combat", true)
             it.gui.setScreen(null)

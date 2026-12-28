@@ -11,6 +11,7 @@
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
 import net.ccbluex.liquidbounce.render.engine.GlassBackdrop
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import kotlin.math.min
 
@@ -18,15 +19,17 @@ internal const val WORLD_PANEL_RADIUS = 20f
 
 internal object WorldClickGuiStyle {
     val materialTint = Color4b(0xF54C535D.toInt())
-    val fallback = Color4b(0xE2373D47.toInt())
+    val fallback get() = Color4b(23, 24, 28).interpolateTo(accent, 0.045f)
     val rim = Color4b(0xFFDEE6F2.toInt())
-    val accent = Color4b(0xFFBCE5FF.toInt())
+    val accent get() = ModuleClickGui.themeColor.alpha(255).let {
+        if (ModuleClickGui.monet) it.interpolateTo(Color4b.WHITE, 0.5f) else it
+    }
     val text = Color4b(0xFFF7FAFF.toInt())
     val secondary = Color4b(0xE7E1E9F7.toInt())
     val muted = Color4b(0xCCCDD8E9.toInt())
     val field = Color4b(0x5A131C2B)
     val hover = Color4b(0x36E0F0FF)
-    val selected = Color4b(0x4A9DCFFF)
+    val selected get() = accent.alpha(74)
     val controls = LiquidGlass.Frosted.copy(
         absorb = Color4b(0x81131C2B.toInt()),
         refract = rim,
@@ -47,7 +50,7 @@ internal fun CardCanvas.worldPanelChrome(
     val height = panel.height(contentHeight)
     val radius = min(WORLD_PANEL_RADIUS, height / 2f - 1f)
     val style = WorldClickGuiStyle
-    if (GlassBackdrop.isReady) {
+    if (ModuleClickGui.coldGlass && GlassBackdrop.isReady) {
         glass(0f, 0f, width, height, radius, style.materialTint.fade(opacity),
             density = 0.76f - 0.12f * focus, body = 0.26f)
     } else {

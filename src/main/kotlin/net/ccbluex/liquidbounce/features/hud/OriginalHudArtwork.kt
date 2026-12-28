@@ -11,6 +11,7 @@
 package net.ccbluex.liquidbounce.features.hud
 
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
+import net.ccbluex.liquidbounce.integration.screen.nativeui.WorldClickGuiStyle
 import net.ccbluex.liquidbounce.utils.client.clientLogger
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.ccbluex.liquidbounce.utils.render.readNativeImage
@@ -49,15 +50,15 @@ internal fun HudPaint.artwork(
 }
 
 internal object AmberHudPalette {
-    val PANEL = Color4b(0xFF232622.toInt())
-    val BORDER = Color4b(0xFF44463E.toInt())
-    val CHIP = Color4b(0xFF31332D.toInt())
-    val TEXT = Color4b(0xFFF0EDE4.toInt())
-    val MUTED_TEXT = Color4b(0xFFB6B6A9.toInt())
+    val PANEL get() = WorldClickGuiStyle.fallback
+    val BORDER = Color4b(0xFF343745.toInt())
+    val CHIP = Color4b(0xFF282C37.toInt())
+    val TEXT = Color4b(0xFFF0F2FA.toInt())
+    val MUTED_TEXT = Color4b(0xFFB6BAC9.toInt())
     val STATE_OFF = Color4b(0xFF75796F.toInt())
-    val AMBER = Color4b(0xFFEFC282.toInt())
-    val AMBER_CHIP = Color4b(0xFF463B2D.toInt())
-    val AMBER_BORDER = Color4b(0xFF786144.toInt())
+    val AMBER get() = WorldClickGuiStyle.accent
+    val AMBER_CHIP get() = PANEL.interpolateTo(AMBER, 0.18f)
+    val AMBER_BORDER get() = PANEL.interpolateTo(AMBER, 0.36f)
     val GREEN = Color4b(0xFFA8CCAD.toInt())
     val GREEN_CHIP = Color4b(0xFF32453A.toInt())
     val CORAL = Color4b(0xFFF4B0A1.toInt())

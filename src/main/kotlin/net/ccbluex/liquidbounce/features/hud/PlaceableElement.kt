@@ -48,11 +48,11 @@ internal enum class PlaceableElement(
         resetOf = { ModuleMinimap.resetMapPosition() },
     ),
 
-    DeskPet(
+    BongoCat(
         module = { if (ModuleDeskPet.running) ModuleDeskPet else null },
         rectOf = { guiWidth, guiHeight ->
             val rect = ModuleDeskPet.screenRect(guiWidth, guiHeight)
-            floatArrayOf(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[2])
+            floatArrayOf(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])
         },
         moveTo = { left, top, guiWidth, guiHeight -> ModuleDeskPet.movePet(left, top, guiWidth, guiHeight) },
         resetOf = { ModuleDeskPet.resetPosition() },

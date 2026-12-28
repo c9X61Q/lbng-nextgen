@@ -57,15 +57,17 @@ internal class DeskPetAnimator(
         // one sequence: hidden at rest, the bolt appears as the clip starts, and it fades out as the clip ends. The
         // resting pose therefore holds `Param2` at `1`. All three bundled mascots bind it the same way, and
         // `DeskPetLightningTest` pins that down for each of them.
-        instance.setParameter(FLASH_SWEEP_PARAMETER, 1f)
-        instance.saveParameters()
+        if (model.isBundledMascot) {
+            instance.setParameter(FLASH_SWEEP_PARAMETER, 1f)
+            instance.saveParameters()
+        }
     }
 
     // ---- key state ----
     private val leftKeys = HandKeys()
     private val rightKeys = HandKeys()
 
-    /** The key each hand is showing, which is the most recent one still held. */
+    /** The last active key on each hand. */
     private val leftKey: String? get() = leftKeys.current
     private val rightKey: String? get() = rightKeys.current
 
@@ -73,6 +75,8 @@ internal class DeskPetAnimator(
     /** Whether each mouse button is down. Read by [update], which writes it into the model every frame. */
     private var mouseLeftDown = false
     private var mouseRightDown = false
+    var leftStick = BongoCatStick()
+    var rightStick = BongoCatStick()
 
     /** Whether each hand rests on a key, which is what the paws react to. */
     var leftHandDown = false
@@ -147,9 +151,7 @@ internal class DeskPetAnimator(
     /**
      * Records that [name] (a keycap name such as `KeyW`) was pressed or released.
      *
-     * A press lights the key on its hand and puts that paw down. A release drops only that key: when another key on
-     * the same hand is still held, the paw goes back to it instead of coming up. Holding `W`, tapping `A` and letting
-     * `A` go therefore leaves the paw on `W`, which is what a hand resting on a keyboard does.
+     * A press replaces the hand's active key. Releasing that key clears the hand, as in BongoCat.
      */
     fun setKey(name: String, pressed: Boolean) {
         val side = sideOf(name) ?: return
@@ -279,10 +281,12 @@ internal class DeskPetAnimator(
      */
     fun update(lookX: Float, lookY: Float, delta: Float, animate: Boolean, blinkEnabled: Boolean) {
         instance.loadParameters()
-        leftHandDown = leftKey != null
-        rightHandDown = rightKey != null
+        leftHandDown = leftKey != null || leftStick.active
+        rightHandDown = rightKey != null || rightStick.active
         instance.setParameter("CatParamLeftHandDown", if (leftHandDown) 1f else 0f)
         instance.setParameter("CatParamRightHandDown", if (rightHandDown) 1f else 0f)
+        applyStick(leftStick, "L", "Left")
+        applyStick(rightStick, "R", "Right")
         // The mouse buttons the artwork draws on its mouse. They belong here rather than in `setMouse`: this method
         // starts by restoring the resting pose, so a value written before it would be wiped out and the mascot's
         // mouse would never show a pressed button. Each cap is its own two-keyform band, bound to its own parameter.
@@ -309,6 +313,15 @@ internal class DeskPetAnimator(
         }
         updateLook(lookX, lookY, delta)
         instance.evaluate()
+    }
+
+    private fun applyStick(stick: BongoCatStick, axis: String, side: String) {
+        val x = "CatParamStick${axis}X"
+        val y = "CatParamStick${axis}Y"
+        instance.setParameter(x, (stick.x * parameterMax(x)).coerceAtLeast(parameterMin(x)))
+        instance.setParameter(y, (stick.y * parameterMax(y)).coerceAtLeast(parameterMin(y)))
+        instance.setParameter("CatParamStickShow${side}Hand", if (stick.active) 1f else 0f)
+        instance.setParameter("CatParamStick${side}Down", if (stick.clicked) 1f else 0f)
     }
 
     // ---------------------------------------------------------------- look
@@ -622,30 +635,16 @@ internal class DeskPetAnimator(
     }
 }
 
-/**
- * The keys one hand is holding, in the order they went down.
- *
- * The artwork shows one key per hand, so the hand has to pick: it shows the most recent key still held. Keeping the
- * whole order - not just the current key - is what lets the hand fall back to an earlier key when a later tap ends:
- * hold `W`, tap `A`, release `A`, and the paw stays on `W` instead of coming up while `W` is still down.
- */
+/** BongoCat's one-key overlay for a hand. */
 internal class HandKeys {
-
-    private val keys = ArrayList<String>(4)
-
-    /** The key the hand is on, or `null` when it holds nothing. */
-    val current: String? get() = keys.lastOrNull()
-
-    /** Whether the hand is holding anything at all. */
-    val empty: Boolean get() = keys.isEmpty()
+    var current: String? = null
+        private set
 
     fun press(name: String) {
-        // Repeated presses of a held key (auto-repeat, two mappings on one cap) must not stack up.
-        keys -= name
-        keys += name
+        current = name
     }
 
     fun release(name: String) {
-        keys -= name
+        if (current == name) current = null
     }
 }

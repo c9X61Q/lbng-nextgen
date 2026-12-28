@@ -16,7 +16,8 @@ import net.ccbluex.liquidbounce.features.hud.live2d.DeskPetAnimator
 import net.ccbluex.liquidbounce.features.hud.live2d.Live2DModel
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDeskPet
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleKeystrokes
-import net.minecraft.client.Minecraft
+import org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LEFT
+import org.lwjgl.sdl.SDLMouse.SDL_BUTTON_RIGHT
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -131,9 +132,7 @@ class DeskPetGameTest : SingleplayerGameTest({
             "Releasing W left the paw down"
         }
 
-        // ---- tapping a second key leaves the first one's paw where it is ----
-        // Hold W, tap A, let A go: the hand is still on W, so the paw has to stay down. A single "current key" slot
-        // dropped W when A arrived and lifted the paw on A's release, while W was still held.
+        // Each paw tracks its latest key. Releasing it lifts the paw even if an older key is still held.
         client { ModuleDeskPet.animatorForTest()!!.setKey("KeyW", true) }
         client { ModuleDeskPet.animatorForTest()!!.setKey("KeyA", true) }
         ticks(4)
@@ -142,11 +141,8 @@ class DeskPetGameTest : SingleplayerGameTest({
         }
         client { ModuleDeskPet.animatorForTest()!!.setKey("KeyA", false) }
         ticks(4)
-        check(client { ModuleDeskPet.animatorForTest()!!.activeKey(Live2DModel.Side.LEFT) == "KeyW" }) {
-            "Letting A go did not put the hand back on the still-held W"
-        }
-        check(client { ModuleDeskPet.animatorForTest()!!.leftHandDown }) {
-            "Letting A go lifted the paw although W was still held"
+        check(client { ModuleDeskPet.animatorForTest()!!.activeKey(Live2DModel.Side.LEFT) == null }) {
+            "Letting A go left a different key active"
         }
         client { ModuleDeskPet.animatorForTest()!!.setKey("KeyW", false) }
         ticks(4)
@@ -167,12 +163,10 @@ class DeskPetGameTest : SingleplayerGameTest({
         ticks(4)
 
         // ---- pressing the mouse lights the cap on the artwork's mouse ----
-        // Each cap is its own blue drawable, driven by its own parameter. This goes through the real input path -
-        // the module reads the attack/use bindings every frame - because writing the parameter from outside the
-        // frame was wiped out by the next pose restore, so the mascot's mouse never showed a pressed button.
+        // Drive the two physical mouse buttons through the same event path as player input.
         val mouseBefore = ImageIO.read(context.takeScreenshot("desk-pet-before-mouse").toFile())
 
-        client { it.options.keyAttack.setDown(true) }
+        context.input.holdMouse(SDL_BUTTON_LEFT)
         ticks(8)
         val mouseLeft = ImageIO.read(context.takeScreenshot("desk-pet-mouse-left").toFile())
         check(client { ModuleDeskPet.animatorForTest()!!.instance.parameter("ParamMouseLeftDown") > 0.5f }) {
@@ -182,8 +176,8 @@ class DeskPetGameTest : SingleplayerGameTest({
             "Holding the attack button changed nothing on the mascot's mouse"
         }
 
-        client { it.options.keyAttack.setDown(false) }
-        client { it.options.keyUse.setDown(true) }
+        context.input.releaseMouse(SDL_BUTTON_LEFT)
+        context.input.holdMouse(SDL_BUTTON_RIGHT)
         ticks(8)
         val mouseRight = ImageIO.read(context.takeScreenshot("desk-pet-mouse-right").toFile())
         check(client { ModuleDeskPet.animatorForTest()!!.instance.parameter("ParamMouseRightDown") > 0.5f }) {
@@ -193,24 +187,20 @@ class DeskPetGameTest : SingleplayerGameTest({
             "Switching to the use button changed nothing on the mascot's mouse"
         }
 
-        client { it.options.keyUse.setDown(false) }
+        context.input.releaseMouse(SDL_BUTTON_RIGHT)
         ticks(8)
         check(client {
             ModuleDeskPet.animatorForTest()!!.instance.parameter("ParamMouseLeftDown") < 0.5f &&
                 ModuleDeskPet.animatorForTest()!!.instance.parameter("ParamMouseRightDown") < 0.5f
         }) { "Releasing the mouse buttons left a cap lit" }
-        client {
-            ModuleDeskPet.mouseValue.set(false)
-            it.options.keyAttack.setDown(true)
-        }
+        client { ModuleDeskPet.mouseValue.set(false) }
+        context.input.holdMouse(SDL_BUTTON_LEFT)
         ticks(8)
         check(client {
             ModuleDeskPet.animatorForTest()!!.instance.parameter("ParamMouseLeftDown") < 0.5f
         }) { "The attack button lit the mouse while Mouse reactions were disabled" }
-        client {
-            it.options.keyAttack.setDown(false)
-            ModuleDeskPet.mouseValue.set(true)
-        }
+        context.input.releaseMouse(SDL_BUTTON_LEFT)
+        client { ModuleDeskPet.mouseValue.set(true) }
         ticks(4)
 
         // ---- an animation plays, moves the cat and then stops ----

@@ -208,7 +208,7 @@ public abstract class MixinMouseHandler implements MouseHandlerAddition {
      */
     @Inject(method = "onMove", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;isWindowActive()Z", shift = At.Shift.BEFORE, ordinal = 0))
     private void hookCursorPos(long handle, double xpos, double ypos, double xrel, double yrel, CallbackInfo ci) {
-        EventManager.INSTANCE.callEvent(new MouseCursorEvent(xpos, ypos));
+        EventManager.INSTANCE.callEvent(new MouseCursorEvent(xpos, ypos, xrel, yrel));
     }
 
     @ModifyExpressionValue(method = "turnPlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"))

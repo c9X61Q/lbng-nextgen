@@ -7,74 +7,88 @@
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
- *
- * LiquidBounce is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with LiquidBounce. If not, see <https://www.gnu.org/licenses/>.
  */
 package net.ccbluex.liquidbounce.gametest
 
-import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.SingleplayerGameTest
-import net.ccbluex.liquidbounce.utils.input.InputBind
+import net.ccbluex.liquidbounce.features.hud.ClientHudElement
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNameTags
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTracers
-import net.ccbluex.liquidbounce.features.module.modules.render.esp.ModuleESP
-import java.awt.image.BufferedImage
+import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
+import net.ccbluex.liquidbounce.features.module.modules.render.nametags.NametagTextFormatter
+import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguage
+import net.ccbluex.liquidbounce.integration.screen.nativeui.UILanguageChoice
+import net.ccbluex.liquidbounce.interfaces.EntityRenderStateAddition
+import net.minecraft.client.renderer.entity.state.EntityRenderState
+import net.minecraft.world.entity.LivingEntity
 import java.io.File
 import javax.imageio.ImageIO
 
-/**
- * Renders the client's nametags over a mob and the keybinds pane, and captures the frame so the material can be
- * inspected. Also asserts the module is actually running, which is what gates the vanilla nametag.
- */
+/** Checks the upstream named-mob label with and without the module enabled. */
 class NametagHudGameTest : SingleplayerGameTest({
     val y = origin.y
-    run("time set noon")
-    run("weather clear")
-    run("difficulty easy")
-    run("gamemode creative $playerName")
-    run("summon zombie 0.5 $y 3.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}")
-    run("tp $playerName 0.5 $y 0.5 0 12")
-    client { it.options.guiScale().set(2) }
-    ticks(20)
+    val name = "荒野旅人 Alex"
+    val subject = "@e[tag=ui_preview,limit=1]"
+    val notifications = client { ModuleHud.isDisplayed(ClientHudElement.NOTIFICATIONS) }
+    val language = client { UILanguage.current }
+    val scale = client { it.options.guiScale().get() }
+    val modules = client { listOf(ModuleHud, ModuleNametags).associateWith { it.enabled } }
 
-    client {
-        ModuleNameTags.enabled = true
-        ModuleHud.enabled = true
-        ModuleESP.enabled = true
-        ModuleTracers.enabled = true
-        ModuleTracers.bindValue.set(
-            InputBind(
-                InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_R),
-                InputBind.BindAction.TOGGLE,
-                emptySet(),
-            ),
-        )
-        ModuleESP.bindValue.set(
-            InputBind(
-                InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_X),
-                InputBind.BindAction.TOGGLE,
-                emptySet(),
-            ),
-        )
-    }
-    ticks(20)
-
-    check(client { ModuleNameTags.running }) {
-        "The Nametags module is enabled but not running, so the vanilla nametag is not suppressed"
+    fun capture(file: String) {
+        val frame = ImageIO.read(context.takeScreenshot(file).toFile())
+        val out = File("../../reports/hud/$file.png")
+        out.parentFile.mkdirs()
+        check(ImageIO.write(frame, "png", out) && frame.width > 0 && frame.height > 0)
     }
 
-    val shot = ImageIO.read(context.takeScreenshot("nametag-hud").toFile())
+    try {
+        run("time set noon")
+        run("weather clear")
+        run("difficulty easy")
+        run("gamemode creative $playerName")
+        run("""summon husk 0.5 $y 3.6 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],CustomName:"$name",CustomNameVisible:1b,Tags:["ui_preview"]}""")
+        run("""summon villager 4.5 $y 8.5 {NoAI:1b,Silent:1b,Rotation:[155f,0f],CustomName:"村民 Lin",CustomNameVisible:1b}""")
+        run("item replace entity $subject weapon.mainhand with minecraft:iron_axe")
+        run("attribute $subject minecraft:max_health base set 14")
+        run("data merge entity $subject {Health:14f}")
+        run("tp $playerName 0.5 $y 0.5 0 7")
+        context.input.resizeWindow(1080, 608)
+        client {
+            it.options.guiScale().set(2)
+            UILanguage.set(UILanguageChoice.CHINESE)
+            ModuleHud.setDisplayed(ClientHudElement.NOTIFICATIONS, false)
+            ModuleNametags.enabled = true
+            ModuleHud.enabled = true
+        }
+        ticks(50)
+        client { it.gui.hud.chat.clearMessages(false) }
+        ticks(8)
+        val target = client { it.crosshairPickEntity as? LivingEntity }
+        check(target != null && target.name.string == name) { "Expected the vanilla crosshair on the named target" }
+        val state = client {
+            EntityRenderState().apply { (this as EntityRenderStateAddition).`liquid_bounce$setEntity`(target) }
+        }
+        check(client { ModuleNametags.running && !ModuleNametags.shouldRenderVanillaNametag(state) })
+        val text = client {
+            buildString {
+                NametagTextFormatter.format(target).accept { _, _, codePoint ->
+                    appendCodePoint(codePoint)
+                    true
+                }
+            }
+        }
+        check(name in text && "14 HP" in text) { "Expected the entity name and health in the label: $text" }
+        capture("nametag-hud")
 
-    // Keep a copy outside the run directory for inspection.
-    val out = File("build/reports/nametag-hud.png")
-    out.parentFile.mkdirs()
-    ImageIO.write(shot, "png", out)
-    check(shot.width > 0 && shot.height > 0) { "Screenshot is empty" }
+        client { ModuleNametags.enabled = false }
+        ticks(8)
+        check(client { ModuleNametags.shouldRenderVanillaNametag(state) })
+        capture("nametag-hud-vanilla")
+    } finally {
+        client {
+            modules.forEach { (module, enabled) -> module.enabled = enabled }
+            ModuleHud.setDisplayed(ClientHudElement.NOTIFICATIONS, notifications)
+            it.options.guiScale().set(scale)
+            UILanguage.set(language)
+        }
+    }
 })

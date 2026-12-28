@@ -46,6 +46,7 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleNoBlockInte
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReach;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeCam;
 import net.ccbluex.liquidbounce.injection.mixins.minecraft.entity.MixinEntityAccessor;
+import net.ccbluex.liquidbounce.integration.screen.AndroidCompanionStartup;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen;
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeWorldInputPassthrough;
 import net.ccbluex.liquidbounce.render.ClientTesselator;
@@ -279,6 +280,12 @@ public abstract class MixinMinecraft {
     @Inject(method = "runTick", at = @At("HEAD"))
     private void hookRenderTaskQueue(CallbackInfo callbackInfo) {
         EventManager.INSTANCE.callEvent(GameRenderTaskQueueEvent.INSTANCE);
+    }
+
+    @ModifyExpressionValue(method = "onGameLoadFinished", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/Gui;buildInitialScreens(Lnet/minecraft/client/GameLoadCookie;)Ljava/lang/Runnable;"))
+    private Runnable waitForAndroidCompanion(Runnable vanillaStart) {
+        return AndroidCompanionStartup.wrapInitialScreens(vanillaStart);
     }
 
     @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runAllTasks()V", shift = At.Shift.BEFORE))

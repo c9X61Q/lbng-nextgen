@@ -23,6 +23,12 @@ import com.mojang.brigadier.CommandDispatcher
 import net.ccbluex.liquidbounce.features.command.CommandRegistrar
 import net.ccbluex.liquidbounce.features.command.brigadier.ClientCommandSource
 import net.ccbluex.liquidbounce.features.command.brigadier.register
+import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
+import net.ccbluex.liquidbounce.integration.theme.ThemeManager
+import net.ccbluex.liquidbounce.utils.client.chat
+import net.ccbluex.liquidbounce.utils.client.copyable
+import net.ccbluex.liquidbounce.utils.client.mc
+import net.minecraft.network.chat.Component
 
 /**
  * Client Command
@@ -43,6 +49,22 @@ object CommandClient : CommandRegistrar {
             with(CommandClientAccountSubcommand) { account() }
             with(CommandClientCosmeticsSubcommand) { cosmetics() }
             with(CommandClientConfigSubcommand) { config() }
+            literal("companion") {
+                exec {
+                    val chinese = mc.options.languageCode.startsWith("zh")
+                    if (ClientInteropServer.isSkipping) {
+                        chat(Component.literal(if (chinese) "本机 Web 接口已禁用。" else "The local web interface is disabled."))
+                        return@exec 0
+                    }
+
+                    val url = ThemeManager.companionUrl()
+                    mc.keyboardHandler.clipboard = url
+                    val message = if (chinese) "已复制伴生页面地址，请在这台设备的浏览器中打开。"
+                        else "Companion link copied. Open it in a browser on this device."
+                    chat(Component.literal(message).copyable(url))
+                    1
+                }
+            }
         }
     }
 

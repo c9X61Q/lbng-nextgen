@@ -21,9 +21,12 @@ package net.ccbluex.liquidbounce.features.module.modules.render
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.config.types.group.ToggleableValueGroup
+import net.ccbluex.liquidbounce.config.types.list.Tagged
 import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.events.ClickGuiScaleChangeEvent
 import net.ccbluex.liquidbounce.event.events.ClickGuiValueChangeEvent
+import net.ccbluex.liquidbounce.event.events.DisconnectEvent
+import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.addon.AddonApi
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
@@ -33,18 +36,24 @@ import net.ccbluex.liquidbounce.integration.screen.nativeui.CLIENT_SETTINGS_PANE
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SEARCH_CARD
 import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
+import net.ccbluex.liquidbounce.integration.backend.BrowserBackendManager
+import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
+import net.ccbluex.liquidbounce.integration.interop.protocol.rest.v1.game.isTyping
+import net.ccbluex.liquidbounce.integration.screen.impl.CustomStandaloneMinecraftScreen
+import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.mc
+import net.minecraft.client.gui.screens.Screen
 
 /**
  * ClickGUI module
  *
  * Shows you an easy-to-use menu to toggle and configure modules.
  *
- * The native screen is the primary interface. [sync] and [invalidate] remain because commands, add-ons and
- * the configuration system call them when they change module state from outside the screen.
+ * The flat screen uses the bundled theme. WorldSpace uses the native renderer.
  */
 @AddonApi
+@Suppress("TooManyFunctions")
 object ModuleClickGui :
     ClientModule("ClickGUI", ModuleCategories.RENDER, bind = InputConstants.KEY_RSHIFT, disableActivation = true) {
 
@@ -57,6 +66,27 @@ object ModuleClickGui :
         get() = searchBarAutoFocus
 
     internal var nativeWorldSpace by boolean("WorldSpace", false)
+
+    private enum class WebLayout(override val tag: String) : Tagged {
+        PANELS("Panels"), CARD("Card")
+    }
+
+    init {
+        enumChoice("LayoutMode", WebLayout.PANELS).onChanged {
+            EventManager.callEvent(ClickGuiValueChangeEvent(this))
+        }
+    }
+
+    // Shared by the bundled theme. Keep the seed independent of the current track and the wallpaper.
+    internal val themeColor by color("ThemeColor", Color4b.LIQUID_BOUNCE).onChanged {
+        EventManager.callEvent(ClickGuiValueChangeEvent(this))
+    }
+    internal val monet by boolean("Monet", true).onChanged {
+        EventManager.callEvent(ClickGuiValueChangeEvent(this))
+    }
+    internal val coldGlass by boolean("ColdGlass", false).onChanged {
+        EventManager.callEvent(ClickGuiValueChangeEvent(this))
+    }
 
     internal val nativeWorldDistance: Float
         get() = worldDistance
@@ -81,6 +111,7 @@ object ModuleClickGui :
         get() = when (val screen = mc.gui.screen()) {
             is NativeClickGuiScreen -> screen.isTextInputActive
             is SimpleClickGuiScreen -> screen.isTextInputActive
+            is CustomStandaloneMinecraftScreen -> isTyping
             else -> false
         }
 
@@ -191,11 +222,14 @@ object ModuleClickGui :
         moduleExpandedStates.getOrPut(name) { expandedModules.boolean(name, false) }.set(expanded)
     }
 
-    /**
-     * Kept for configuration compatibility; the native screen keeps its own layout state either way.
-     */
-    @Suppress("UnusedPrivateProperty", "unused")
-    private val cacheScreen by boolean("Cache", true)
+    private val cacheScreen by boolean("Cache", true).onChanged { mc.execute(::invalidate) }
+    private var webScreen: CustomStandaloneMinecraftScreen? = null
+
+    @Suppress("unused")
+    private val disconnectHandler = handler<DisconnectEvent> {
+        webScreen?.close()
+        webScreen = null
+    }
 
     /**
      * The bind toggles the screen, not the module state: `disableActivation` pins `enabled` to `false`, so every press
@@ -207,13 +241,18 @@ object ModuleClickGui :
         }
 
         mc.execute {
-            if (mc.gui.screen() is NativeClickGuiScreen || mc.gui.screen() is SimpleClickGuiScreen) {
-                mc.gui.setScreen(null)
-            } else if (nativeWorldSpace && mc.level != null) {
-                mc.gui.setScreen(NativeClickGuiScreen())
-            } else {
-                mc.gui.setScreen(SimpleClickGuiScreen())
+            val current = mc.gui.screen()
+            if (current is CustomStandaloneMinecraftScreen) {
+                if (!current.isMenu) current.onClose()
+                return@execute
             }
+            val screen = when {
+                current is NativeClickGuiScreen || current is SimpleClickGuiScreen -> null
+                nativeWorldSpace && inGame -> NativeClickGuiScreen()
+                BrowserBackendManager.isInitialized && !ClientInteropServer.isSkipping -> createWebScreen()
+                else -> SimpleClickGuiScreen()
+            }
+            mc.gui.setScreen(screen)
         }
         super.onEnabled()
     }
@@ -227,6 +266,7 @@ object ModuleClickGui :
         }
 
         (mc.gui.screen() as? SimpleClickGuiScreen)?.requestRefresh()
+        webScreen?.sync()
     }
 
     /**
@@ -234,6 +274,24 @@ object ModuleClickGui :
      */
     fun invalidate() {
         (mc.gui.screen() as? SimpleClickGuiScreen)?.requestRefresh()
+        val previous = webScreen ?: return
+        val wasOpen = mc.gui.screen() === previous
+        if (wasOpen) mc.gui.setScreen(null)
+        previous.close()
+        webScreen = null
+        if (wasOpen) mc.gui.setScreen(createWebScreen())
+    }
+
+    private fun createWebScreen(): Screen = webScreen ?: runCatching {
+        CustomStandaloneMinecraftScreen(cacheScreen).also { if (cacheScreen) webScreen = it }
+    }.getOrElse { SimpleClickGuiScreen() }
+
+    internal fun openNativeFallback(screen: CustomStandaloneMinecraftScreen, parent: Screen?) {
+        if (webScreen === screen) {
+            webScreen = null
+            screen.close()
+        }
+        mc.gui.setScreen(parent ?: SimpleClickGuiScreen())
     }
 
 }

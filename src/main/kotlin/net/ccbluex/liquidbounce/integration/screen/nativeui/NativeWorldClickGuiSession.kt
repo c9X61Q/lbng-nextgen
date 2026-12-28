@@ -192,7 +192,7 @@ internal class NativeWorldClickGuiSession(
         updateAim(event)
         tickDrag()
         tickResize()
-        GlassBackdrop.prepare()
+        if (ModuleClickGui.coldGlass) GlassBackdrop.prepare()
         renderCards(event, deltaSeconds)
     }
 

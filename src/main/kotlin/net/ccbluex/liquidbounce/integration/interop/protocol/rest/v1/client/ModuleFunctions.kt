@@ -44,10 +44,14 @@ import net.ccbluex.liquidbounce.features.module.ModuleManager.modulesConfig
 import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
 import net.ccbluex.liquidbounce.integration.interop.badRequest
 import net.ccbluex.liquidbounce.integration.interop.forbidden
+import net.ccbluex.liquidbounce.integration.screen.nativeui.chineseDisplayName
 import net.ccbluex.liquidbounce.utils.client.logger
+import net.ccbluex.liquidbounce.utils.client.mc
 
 private fun ClientModule.toJsonObject() = JsonObject().apply {
     addProperty("name", name)
+    if (mc.options.languageCode.startsWith("zh")) addProperty("displayName", chineseDisplayName(name))
+    addProperty("action", disableActivation)
     addProperty("category", category.tag)
     add("keyBind", interopGson.toJsonTree(bind))
     addProperty("enabled", enabled)
@@ -70,26 +74,31 @@ private fun Route.getModule() = get("/module/{name}") {
     call.respond(module.toJsonObject())
 }
 
-// POST /api/v1/client/modules/toggle
-private fun Route.toggleModulePost() = post {
-    call.receive<ModuleRequest>().handle(call)
-}
-
-// PUT /api/v1/client/modules/toggle
-private fun Route.toggleModulePut() = put {
-    call.receive<ModuleRequest>().handle(call)
-}
-
-// DELETE /api/v1/client/modules/toggle
-private fun Route.toggleModuleDelete() = delete {
-    call.receive<ModuleRequest>().handle(call)
-}
-
 // GET /api/v1/client/modules/settings
 private fun Route.getSettings() = get {
     val name = call.queryParameters["name"] ?: call.badRequest("Missing parameter 'name'")
     val module = ModuleManager[name] ?: call.forbidden("Module '$name' not found")
-    call.respond(ConfigSystem.serializeValueGroup(module, gson = interopGson))
+    val settings = ConfigSystem.serializeValueGroup(module, gson = interopGson)
+    if (mc.options.languageCode.startsWith("zh")) {
+        settings.getAsJsonArray("value")?.forEach {
+            val field = it.asJsonObject
+            field.addProperty("displayName", chineseDisplayName(field["name"].asString))
+        }
+    }
+    call.respond(settings)
+}
+
+// Only reset editable parameters. Keep the module's active state, key binding and HUD visibility.
+private fun Route.resetSettings() = delete {
+    val name = call.queryParameters["name"] ?: call.badRequest("Missing parameter 'name'")
+    val module = ModuleManager[name] ?: call.forbidden("Module '$name' not found")
+    withContext(Dispatchers.Main) {
+        module.inner.filter {
+            !it.notAnOption && it.visibleCondition.asBoolean && it !== module.bindValue && it.name != "Hidden"
+        }.forEach { it.restore() }
+        ConfigSystem.store(modulesConfig)
+    }
+    call.respond(HttpStatusCode.NoContent)
 }
 
 // PUT /api/v1/client/modules/settings
@@ -165,13 +174,14 @@ internal fun Route.moduleRoutes() {
         getModules()
         getCategories()
         route("/toggle") {
-            toggleModulePut()
-            toggleModuleDelete()
-            toggleModulePost()
+            put { call.receive<ModuleRequest>().handle(call) }
+            delete { call.receive<ModuleRequest>().handle(call) }
+            post { call.receive<ModuleRequest>().handle(call) }
         }
         route("/settings") {
             getSettings()
             putSettings()
+            resetSettings()
         }
         postPanic()
     }

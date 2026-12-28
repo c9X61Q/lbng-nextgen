@@ -41,6 +41,7 @@ import net.ccbluex.liquidbounce.features.module.modules.render.LyricsHudPosition
 import net.ccbluex.liquidbounce.features.module.modules.render.LyricsSide
 import net.ccbluex.liquidbounce.features.music.lyrics.LyricPlacement
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
+import net.ccbluex.liquidbounce.integration.screen.impl.MusicScreen
 import net.ccbluex.liquidbounce.features.music.LocalPlaylist
 import net.ccbluex.liquidbounce.features.music.MusicAccount
 import net.ccbluex.liquidbounce.features.music.MusicAccountsSnapshot
@@ -64,6 +65,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.input.PreeditEvent
 import java.io.File
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import net.ccbluex.liquidbounce.integration.screen.nativeui.MusicWindowLayout as Layout
 
 /** The module and ClickGUI share this non-pausing window. Closing it never interrupts playback. */
@@ -92,6 +94,17 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
     }
 
     private var panel = Panel.PLAYER
+    private var returnToPlayer = false
+
+    internal fun openSettings(account: Boolean) = apply {
+        panel = if (account) Panel.ACCOUNT else Panel.LYRICS
+        returnToPlayer = true
+    }
+
+    override fun onClose() {
+        if (returnToPlayer) mc.gui.setScreen(MusicScreen.create())
+        else super.onClose()
+    }
     private var tab = if (MusicController.queueTracks.isEmpty()) MusicTab.SEARCH else MusicTab.QUEUE
     private var loginMode = LoginMode.COOKIE
     private var drag: Drag? = null
@@ -530,6 +543,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
     }
 
     private fun selectPanel(value: Panel) {
+        if (returnToPlayer && value == Panel.PLAYER) return onClose()
         setFocus(null)
         val leavingAccount = panel == Panel.ACCOUNT && value != Panel.ACCOUNT
         panel = value
@@ -552,7 +566,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
         }
         setFocus(null)
         when {
-            p in Layout.close -> mc.gui.setScreen(null)
+            p in Layout.close -> onClose()
             p in Layout.toggle -> toggle(snapshot)
             p in Layout.previous -> MusicController.previous()
             p in Layout.next -> MusicController.next()
@@ -890,7 +904,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
             val accounts = MusicController.accounts
             if (showAccounts(accounts)) {
                 if (accountToRemove == null) {
-                    val step = kotlin.math.sign(verticalAmount).toInt()
+                    val step = sign(verticalAmount).toInt()
                     accountsScroll = MusicPage(accounts.accounts.size, accountPage(accounts).first - step,
                         Layout.accountRows).first
                 }
@@ -974,7 +988,7 @@ class NativeMusicScreen : Screen(ui(Strings.MUSIC).asPlainText()) {
                     addingAccount = false
                     accountStatus = currentAccountStatus()
                 }
-                else -> mc.gui.setScreen(null)
+                else -> onClose()
             }
             return true
         }

@@ -29,6 +29,7 @@ import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.withPush
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.locale.Language
+import kotlin.math.abs
 
 /** Dedicated caption card, independent of the world-space billboard and of the player window. */
 internal class MusicHudRenderer {
@@ -53,7 +54,7 @@ internal class MusicHudRenderer {
         fadeDuration: Long,
         dock: ScreenLyricsDock = ScreenLyricsDock.BOTTOM,
         scaleFactor: Float = 0.7f,
-        opacity: Float = 0.85f,
+        opacity: Float = 1f,
         offsetX: Float = 0f,
         offsetY: Float = 0f,
     ) {
@@ -158,7 +159,7 @@ internal class MusicHudRenderer {
     }
 
     private fun CardCanvas.neighbour(value: String, center: Float) {
-        val distance = kotlin.math.abs(55f - center)
+        val distance = abs(55f - center)
         val alpha = (173f - distance * 2.25f).toInt().coerceIn(34, 170)
         val scale = 1.04f
         text(fitLyric(value, scale, TEXT_WIDTH), SCREEN_LYRIC_WIDTH / 2f, center - lineHeight(scale) / 2f,
@@ -171,10 +172,10 @@ internal class MusicHudRenderer {
         const val TYPE = 1.55f
         const val TEXT_ROW = 15.5f
         const val ROW_STEP = 23f
-        val white = Color4b(250, 242, 231)
-        val accent = musicAmber
-        val ink = Color4b(40, 38, 34)
-        val shadow = Color4b(23, 22, 20)
+        val white = Color4b(244, 245, 250)
+        val accent get() = WorldClickGuiStyle.accent
+        val ink get() = WorldClickGuiStyle.fallback
+        val shadow get() = ink
     }
 }
 

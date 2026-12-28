@@ -20,8 +20,13 @@ package net.ccbluex.liquidbounce.features.module.modules.render
 
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.config.types.group.ValueGroup
+import net.ccbluex.liquidbounce.event.events.AutoGappleProgressEvent
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
 import net.ccbluex.liquidbounce.event.events.OverlayRenderEvent
+import net.ccbluex.liquidbounce.event.events.DisconnectEvent
+import net.ccbluex.liquidbounce.event.events.GameTickEvent
+import net.ccbluex.liquidbounce.event.events.SpaceSeperatedNamesChangeEvent
+import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.hud.HudArraylist
 import net.ccbluex.liquidbounce.features.hud.ClientHudElement
@@ -32,6 +37,17 @@ import net.ccbluex.liquidbounce.features.hud.VanillaHudLayout
 import net.ccbluex.liquidbounce.features.misc.SelfDestruct.isDestructed
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple
+import net.ccbluex.liquidbounce.integration.backend.BrowserBackendManager
+import net.ccbluex.liquidbounce.integration.backend.browser.Browser
+import net.ccbluex.liquidbounce.integration.backend.browser.BrowserSettings
+import net.ccbluex.liquidbounce.integration.backend.browser.hasLoadError
+import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
+import net.ccbluex.liquidbounce.integration.screen.CustomScreenType
+import net.ccbluex.liquidbounce.integration.screen.impl.CustomStandaloneMinecraftScreen
+import net.ccbluex.liquidbounce.integration.screen.impl.MusicScreen
+import net.ccbluex.liquidbounce.integration.theme.ThemeManager
+import net.ccbluex.liquidbounce.integration.theme.component.HudComponent
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -40,10 +56,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 /**
  * HUD
  *
- * The client's in-game dashboard, drawn natively.
- *
- * [HudArraylist] lists running modules, [HudKeybinds] shows the keys bound to them, and
- * [HudNotifications] displays client events. All use the matte HUD palette.
+ * The in-game dashboard with native fallbacks for clients without a web renderer.
  */
 object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hide = true) {
 
@@ -60,13 +73,50 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
     internal val keybinds by keybindsValue
     internal val notifications by notificationsValue
 
+    internal var nativeRenderer by boolean("NativeRenderer", false).onChanged { enabled ->
+        mc.execute {
+            if (enabled) closeWebOverlay()
+            webFailed = false
+        }
+    }
+
     internal val scale by float("Scale", 0.7f, 0.6f..1.6f, "x")
     internal val panelOpacity by float("PanelOpacity", 1f, 0f..1f)
-    internal val accent by color("AccentColor", Color4b(0xFFEFC282.toInt()))
+    private val customAccent by color("AccentColor", Color4b.LIQUID_BOUNCE)
+    internal val accent get() = if (ModuleClickGui.monet) {
+        ModuleClickGui.themeColor.alpha(255).interpolateTo(Color4b.WHITE, 0.5f)
+    } else customAccent
     internal val arrayListSettings = tree(ArrayListSettings())
     internal val keybindSettings = tree(KeybindSettings())
 
     internal val notificationSettings: NotificationSettings = tree(NotificationSettings())
+    // The editor draws its own preview. Keep gameplay widgets out from under the
+    // category panels and the player, especially on smaller windows.
+    private val coveredByScreen
+        get() = when (val screen = mc.gui.screen()) {
+            is CustomStandaloneMinecraftScreen -> screen.hudEditorSelected || !screen.isMenu
+            is MusicScreen -> true
+            else -> false
+        }
+    internal var themeComponents: List<HudComponent> = emptyList()
+        private set
+
+    private var webOverlay: Browser? = null
+    private var webFailed = false
+    private var lastAppleProgress = -1f
+    private val webSettings = BrowserSettings(60, ::closeWebOverlay)
+    @Suppress("unused")
+    private val spaceSeperatedNames by boolean("SpaceSeperatedNames", true).onChange {
+        EventManager.callEvent(SpaceSeperatedNamesChangeEvent(it))
+        it
+    }
+
+    internal fun registerThemeComponents(components: ValueGroup) {
+        tree(components)
+        components.walkInit()
+        key?.let(components::walkKeyPath)
+        themeComponents = components.inner.filterIsInstance<HudComponent>()
+    }
 
     init {
         val elements = tree(ValueGroup("ClientLayout"))
@@ -118,8 +168,54 @@ object ModuleHud : ClientModule("HUD", ModuleCategories.RENDER, state = true, hi
         HudNotifications.push(event.title, event.message, event.severity)
     }
 
+    @Suppress("unused")
+    private val overlayUpdate = handler<GameTickEvent> {
+        if (nativeRenderer) return@handler
+        val shouldShow = inGame && !mc.gui.hud.isHidden && !coveredByScreen
+        if (shouldShow && webOverlay == null && !webFailed && !ClientInteropServer.isSkipping) {
+            val backend = BrowserBackendManager.backend?.takeIf { it.isInitialized } ?: return@handler
+            webOverlay = runCatching {
+                backend.createBrowser(ThemeManager.pageUrl(CustomScreenType.HUD), settings = webSettings)
+            }.getOrElse {
+                webFailed = true
+                null
+            }
+        }
+        webOverlay?.let { browser ->
+            if (browser.state.hasLoadError) {
+                webFailed = true
+                closeWebOverlay()
+            } else {
+                browser.visible = shouldShow
+                updateAppleProgress()
+            }
+        }
+    }
+
+    @Suppress("unused")
+    private val disconnectHandler = handler<DisconnectEvent> {
+        closeWebOverlay()
+        webFailed = false
+    }
+
+    override fun onDisabled() = closeWebOverlay()
+
+    private fun updateAppleProgress() {
+        val progress = ModuleAutoGapple.INSTANCE.eatingProgress()
+        if (progress != lastAppleProgress) {
+            lastAppleProgress = progress
+            EventManager.callEvent(AutoGappleProgressEvent(progress))
+        }
+    }
+
+    private fun closeWebOverlay() {
+        lastAppleProgress = -1f
+        webOverlay?.close()
+        webOverlay = null
+    }
+
     private fun render(graphics: GuiGraphicsExtractor) {
-        if (!isVisible) return
+        if (!isVisible || !nativeRenderer && webOverlay?.texture != null || coveredByScreen) return
         val now = System.currentTimeMillis()
         if (arraylist) HudArraylist.render(HudPaint(graphics, scale * ClientHudElement.ARRAY_LIST.layout.scale), now)
         if (keybinds) HudKeybinds.render(HudPaint(graphics, scale * ClientHudElement.KEYBINDS.layout.scale), now)

@@ -223,7 +223,6 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMinimap
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMobOwners
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMusic
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNewChunks
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTargetHud
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoBob
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoFov
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoHurtCam
@@ -252,7 +251,7 @@ import net.ccbluex.liquidbounce.features.module.modules.render.hats.ModuleHats
 import net.ccbluex.liquidbounce.features.module.modules.render.hitfx.ModuleHitFX
 import net.ccbluex.liquidbounce.features.module.modules.render.jumpeffect.ModuleJumpEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.murdermystery.ModuleMurderMystery
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNameTags
+import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
 import net.ccbluex.liquidbounce.features.module.modules.render.potionfx.ModulePotionFX
 import net.ccbluex.liquidbounce.features.module.modules.render.totemeffect.ModuleTotemEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.trajectories.ModuleTrajectories
@@ -696,8 +695,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleMusic,
             ModuleMurderMystery,
             ModuleHitFX,
-            ModuleNameTags,
-            ModuleTargetHud,
+            ModuleNametags,
             ModuleCombineMobs,
             ModuleAspect,
             ModuleAutoF5,

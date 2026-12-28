@@ -22,6 +22,7 @@ import dev.detekt.gradle.DetektCreateBaselineTask
 import groovy.json.JsonOutput
 import java.time.Duration
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.internal.os.OperatingSystem
 import org.gradle.jvm.tasks.Jar
 import org.jetbrains.dokka.gradle.workers.ProcessIsolation
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
@@ -53,6 +54,17 @@ jij.excludeProvidedLibs()
 
 allprojects {
     repositories {
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = "LiquidBounce Wry releases"
+                    url = uri("https://github.com/CCBlueX/LiquidBounce-Addon-Wry/releases/download/")
+                    patternLayout { artifact("v[revision]/[module]-[revision].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("net.ccbluex", "liquidbounce-wry") }
+        }
         mavenCentral()
         mavenLocal()
         maven {
@@ -295,7 +307,38 @@ dependencies {
 
 addResolvedDependencies(jij, "compileOnly", "include", "api")
 
+dependencies {
+    val wry = "net.ccbluex:liquidbounce-wry:1.0.1+26.3"
+    include(wry)
+    localRuntime(wry)
+}
+
+val npmExecutable = if (OperatingSystem.current().isWindows) "npm.cmd" else "npm"
+val npmInstallTheme = tasks.register<Exec>("npmInstallTheme") {
+    workingDir("src-theme")
+    commandLine(npmExecutable, "ci")
+    inputs.files("src-theme/package.json", "src-theme/package-lock.json")
+    outputs.dir("src-theme/node_modules")
+}
+val buildTheme = tasks.register<Exec>("buildTheme") {
+    dependsOn(npmInstallTheme)
+    workingDir("src-theme")
+    commandLine(npmExecutable, "run", "build")
+    inputs.dir("src-theme/src")
+    inputs.dir("src-theme/public")
+    inputs.files("src-theme/index.html", "src-theme/vite.config.ts", "src-theme/package-lock.json")
+    outputs.dir("src-theme/dist")
+}
+
 tasks.processResources {
+    dependsOn(buildTheme)
+    from("src-theme/dist") {
+        into("resources/liquidbounce/themes/liquidbounce")
+    }
+    from("src-theme/public/backgrounds/background.png") {
+        into("assets/liquidbounce/textures/gui/menu")
+        rename { "title_wallpaper.png" }
+    }
     val modVersion = providers.gradleProperty("mod_version")
     val modEdition = providers.gradleProperty("mod_edition")
     val minecraftVersion = providers.gradleProperty("mod_mc_version")
