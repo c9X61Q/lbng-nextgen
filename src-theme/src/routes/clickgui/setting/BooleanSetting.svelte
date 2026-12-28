@@ -22,7 +22,7 @@
 
 <div class="setting">
     <Switch
-        name={$spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name}
+        name={cSetting.displayName || ($spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name)}
         bind:value={cSetting.value}
         on:change={handleChange}
     />

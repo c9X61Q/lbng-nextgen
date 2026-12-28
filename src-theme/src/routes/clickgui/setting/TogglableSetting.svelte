@@ -16,6 +16,7 @@
     const dispatch = createEventDispatcher();
 
     const enabledSetting = cSetting.value[0] as TBooleanSetting;
+    $: label = cSetting.displayName || ($spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name);
 
     let nestedSettings = cSetting.value.slice(1);
 
@@ -50,10 +51,10 @@
         <slot
                 name="control"
                 {disable}
-                label={$spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name}
+                {label}
         >
             <Switch
-                    name={$spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name}
+                    name={label}
                     bind:value={enabledSetting.value}
                     on:change={handleChange}
             />

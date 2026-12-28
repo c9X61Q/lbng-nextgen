@@ -19,6 +19,7 @@
 
 package net.ccbluex.liquidbounce.injection.mixins.minecraft.network;
 
+import com.mojang.datafixers.util.Function4;
 import io.netty.buffer.ByteBuf;
 import net.ccbluex.liquidbounce.features.module.modules.movement.noslow.modes.shared.NoSlowSharedInvalidHand;
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager;
@@ -32,6 +33,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -39,6 +41,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerboundUseItemPacket.class)
 public abstract class MixinServerboundUseItemPacket {
+
+    @Unique
+    private static final String CODEC_COMPOSITE = "Lnet/minecraft/network/codec/StreamCodec;composite("
+        + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+        + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+        + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+        + "Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;"
+        + "Lcom/mojang/datafixers/util/Function4;)Lnet/minecraft/network/codec/StreamCodec;";
 
     @Mutable
     @Shadow
@@ -65,13 +75,23 @@ public abstract class MixinServerboundUseItemPacket {
         this.xRot = rotation.xRot();
     }
 
+    @ModifyArg(method = "<clinit>", at = @At(value = "INVOKE", target = CODEC_COMPOSITE), index = 8)
+    private static Function4<InteractionHand, Integer, Float, Float, ServerboundUseItemPacket> preserveDecodedRotation(
+        Function4<InteractionHand, Integer, Float, Float, ServerboundUseItemPacket> factory
+    ) {
+        // The integrated server decodes these packets in the same process as the client rotation manager.
+        return (hand, sequence, yaw, pitch) -> UseItemPacketRotation.withExplicitRotation(
+            () -> factory.apply(hand, sequence, yaw, pitch)
+        );
+    }
+
     /**
      * @see NoSlowSharedInvalidHand
      * @param original {@link InteractionHand#STREAM_CODEC}
      */
     @ModifyArg(
         method = "<clinit>",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/network/codec/StreamCodec;composite(Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;Lnet/minecraft/network/codec/StreamCodec;Ljava/util/function/Function;Lcom/mojang/datafixers/util/Function4;)Lnet/minecraft/network/codec/StreamCodec;"),
+        at = @At(value = "INVOKE", target = CODEC_COMPOSITE),
         index = 0
     )
     private static StreamCodec<ByteBuf, InteractionHand> writeEnum(StreamCodec<ByteBuf, InteractionHand> original) {

@@ -79,13 +79,26 @@ private fun Route.getSettings() = get {
     val name = call.queryParameters["name"] ?: call.badRequest("Missing parameter 'name'")
     val module = ModuleManager[name] ?: call.forbidden("Module '$name' not found")
     val settings = ConfigSystem.serializeValueGroup(module, gson = interopGson)
-    if (mc.options.languageCode.startsWith("zh")) {
-        settings.getAsJsonArray("value")?.forEach {
-            val field = it.asJsonObject
-            field.addProperty("displayName", chineseDisplayName(field["name"].asString))
+    if (mc.options.languageCode.startsWith("zh")) settings.localizeFields()
+    call.respond(settings)
+}
+
+private fun JsonObject.localizeFields() {
+    for (element in get("value")?.takeIf { it.isJsonArray }?.asJsonArray ?: return) {
+        if (!element.isJsonObject) continue
+        val field = element.asJsonObject
+        field.addProperty("displayName", chineseDisplayName(field["name"].asString))
+        when (field["valueType"]?.asString) {
+            "TOGGLEABLE", "CONFIGURABLE" -> field.localizeFields()
+            "CHOOSE" -> {
+                val labels = JsonObject()
+                field.getAsJsonArray("choices")?.forEach { choice ->
+                    labels.addProperty(choice.asString, chineseDisplayName(choice.asString))
+                }
+                field.add("choiceLabels", labels)
+            }
         }
     }
-    call.respond(settings)
 }
 
 // Only reset editable parameters. Keep the module's active state, key binding and HUD visibility.

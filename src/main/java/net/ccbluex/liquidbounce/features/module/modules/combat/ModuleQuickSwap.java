@@ -5,6 +5,8 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat;
 
+import net.ccbluex.liquidbounce.features.module.modules.combat.automace.ModuleAutoMace;
+
 import net.ccbluex.liquidbounce.config.types.Value;
 import net.ccbluex.liquidbounce.config.types.list.ChoiceListValue;
 import net.ccbluex.liquidbounce.features.module.ClientModule;
@@ -58,7 +60,7 @@ public final class ModuleQuickSwap extends ClientModule {
     private int destination(Entity target, boolean aura) {
         if (!getRunning() || swapping || (aura && !withKillAura.get())
             || !(target instanceof LivingEntity living) || !living.isAlive()
-            || ModuleAutoMace.INSTANCE.ownsHotbar()) return -1;
+            || ModuleAutoMace.INSTANCE.getOwnsHotbar()) return -1;
 
         var player = getMc().player;
         if (player == null || getMc().gameMode == null || player == target || player.isSpectator()

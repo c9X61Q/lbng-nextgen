@@ -35,7 +35,7 @@
 <div class="setting">
     <!-- svelte-ignore a11y-no-static-element-interactions -->
     <div class="head" class:expanded on:contextmenu|preventDefault={toggleExpanded}>
-        <div class="title">{$spaceSeperatedNames ? convertToSpacedString(setting.name) : setting.name}</div>
+        <div class="title">{setting.displayName || ($spaceSeperatedNames ? convertToSpacedString(setting.name) : setting.name)}</div>
         {#if !hideExpandControl}
             <ExpandArrow bind:expanded />
         {/if}

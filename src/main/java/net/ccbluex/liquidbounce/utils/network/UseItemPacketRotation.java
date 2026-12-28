@@ -23,6 +23,8 @@ import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.InteractionHand;
 import org.jspecify.annotations.Nullable;
 
+import java.util.function.Supplier;
+
 /**
  * Constructs use-item packets whose rotations must not be replaced by the current managed rotation.
  */
@@ -37,15 +39,17 @@ public final class UseItemPacketRotation {
         return !EXPLICIT_ROTATION.isBound();
     }
 
+    public static <T> T withExplicitRotation(Supplier<T> action) {
+        return ScopedValue.where(EXPLICIT_ROTATION, true).call(action::get);
+    }
+
     public static ServerboundUseItemPacket createExplicit(
         @Nullable InteractionHand hand,
         int sequence,
         float yRot,
         float xRot
     ) {
-        return ScopedValue.where(EXPLICIT_ROTATION, true).call(
-            () -> new ServerboundUseItemPacket(hand, sequence, yRot, xRot)
-        );
+        return withExplicitRotation(() -> new ServerboundUseItemPacket(hand, sequence, yRot, xRot));
     }
 
 }
