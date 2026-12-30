@@ -876,6 +876,8 @@
   "liquidbounce.splash.companion.copied": "Port copied",
   "liquidbounce.splash.companion.copyCode": "Copy pairing code",
   "liquidbounce.splash.companion.codeCopied": "Pairing code copied",
+  "liquidbounce.splash.companion.waitingForFrame": "Companion connected. Waiting for the menu.",
+  "liquidbounce.splash.companion.fallback": "Fallback menu",
   "liquidbounce.menu.android.music": "Music",
   "liquidbounce.menu.android.basicMode": "Basic Mode",
   "liquidbounce.splash.error.hint": "Try restarting the game.",

@@ -891,6 +891,8 @@
   "liquidbounce.splash.companion.copied": "端口已复制",
   "liquidbounce.splash.companion.copyCode": "复制配对码",
   "liquidbounce.splash.companion.codeCopied": "配对码已复制",
+  "liquidbounce.splash.companion.waitingForFrame": "已连接 Companion，正在等待菜单。",
+  "liquidbounce.splash.companion.fallback": "打开备用菜单",
   "liquidbounce.menu.android.music": "音乐",
   "liquidbounce.menu.android.basicMode": "基础模式",
   "liquidbounce.splash.error.hint": "请尝试重启游戏。",

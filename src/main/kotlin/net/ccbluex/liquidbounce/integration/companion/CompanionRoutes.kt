@@ -17,12 +17,18 @@ import io.ktor.utils.io.readFully
 import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
 import net.ccbluex.liquidbounce.integration.theme.ThemeManager
 import net.ccbluex.liquidbounce.utils.client.ClientPlatform
+import net.jpountz.lz4.LZ4Exception
+import net.jpountz.lz4.LZ4Factory
 import java.io.IOException
 import java.nio.ByteBuffer
 
 private const val ROOT = "/api/v1/android-companion"
 private const val PAIR = "$ROOT/pair"
 private const val PAIR_HEADER = "X-LiquidBounce-Pair-Code"
+private const val FRAME_FORMAT_HEADER = "X-LiquidBounce-Frame-Format"
+private const val LZ4_RGBA = "application/x-lbng-lz4-rgba"
+private const val RGBA_BYTES_PER_PIXEL = 4
+private val lz4 by lazy { LZ4Factory.fastestJavaInstance() }
 
 internal fun ApplicationCall.isCompanionPairRequest() = ClientPlatform.current == ClientPlatform.ANDROID &&
     request.local.method == HttpMethod.Post && request.path() == PAIR &&
@@ -32,12 +38,14 @@ internal fun Route.androidCompanionRoutes() {
     if (ClientPlatform.current != ClientPlatform.ANDROID) return
 
     post(PAIR) {
-        if (!call.isCompanionPairRequest() || !CompanionSession.pair(call.request.headers[PAIR_HEADER])) {
+        val supportsLz4 = call.request.headers[FRAME_FORMAT_HEADER] == LZ4_RGBA
+        if (!call.isCompanionPairRequest() || !CompanionSession.pair(call.request.headers[PAIR_HEADER], supportsLz4)) {
             call.respond(HttpStatusCode.Forbidden)
             return@post
         }
         call.response.header(HttpHeaders.CacheControl, "no-store")
-        call.respond(Pairing(ClientInteropServer.AUTH_CODE, "${ThemeManager.ROUTE}/#/title?static"))
+        val format = if (supportsLz4) LZ4_RGBA else "image/png"
+        call.respond(Pairing(ClientInteropServer.AUTH_CODE, "${ThemeManager.ROUTE}/#/title?static", format))
     }
 
     get("$ROOT/state") {
@@ -52,8 +60,12 @@ internal fun Route.androidCompanionRoutes() {
             call.respond(HttpStatusCode.Conflict)
             return@post
         }
-        val length = call.request.headers[HttpHeaders.ContentLength]?.toIntOrNull()
-        if (length == null || length !in 33..CompanionSession.MAX_FRAME_BYTES) {
+        val length = call.request.headers[HttpHeaders.ContentLength]?.toIntOrNull() ?: 0
+        if (call.request.headers[HttpHeaders.ContentType] == LZ4_RGBA) {
+            call.receiveLz4Frame(size, length)
+            return@post
+        }
+        if (length !in 33..CompanionSession.MAX_PNG_BYTES) {
             call.respond(HttpStatusCode.BadRequest, "A menu viewport and a bounded PNG body are required")
             return@post
         }
@@ -76,10 +88,39 @@ internal fun Route.androidCompanionRoutes() {
             call.respond(HttpStatusCode.BadRequest, "Could not decode the menu PNG")
             return@post
         }
-        call.respond(if (CompanionSession.submitFrame(size, image)) HttpStatusCode.NoContent else HttpStatusCode.Conflict)
+        call.submitFrame(size, image)
     }
+}
+
+private suspend fun ApplicationCall.receiveLz4Frame(view: CompanionSession.Viewport, length: Int) {
+    val pixelBytes = view.width * view.height * RGBA_BYTES_PER_PIXEL
+    if (length !in 1..lz4.fastCompressor().maxCompressedLength(pixelBytes)) {
+        respond(HttpStatusCode.BadRequest, "A bounded LZ4 frame is required")
+        return
+    }
+
+    val compressed = ByteArray(length)
+    receiveChannel().readFully(compressed, 0, length)
+    val image = NativeImage(view.width, view.height, false)
+    val valid = try {
+        lz4.safeDecompressor().decompress(
+            ByteBuffer.wrap(compressed), 0, length, image.pixelBytes, 0, pixelBytes
+        ) == pixelBytes
+    } catch (_: LZ4Exception) {
+        false
+    }
+    if (!valid) {
+        image.close()
+        respond(HttpStatusCode.BadRequest, "The LZ4 frame does not match the menu viewport")
+        return
+    }
+    submitFrame(view, image)
+}
+
+private suspend fun ApplicationCall.submitFrame(view: CompanionSession.Viewport, image: NativeImage) {
+    respond(if (CompanionSession.submitFrame(view, image)) HttpStatusCode.NoContent else HttpStatusCode.Conflict)
 }
 
 private const val PNG_SIGNATURE = -8552249625308161526L
 private const val PNG_IHDR = 0x49484452
-private data class Pairing(val auth: String, val page: String)
+private data class Pairing(val auth: String, val page: String, val frameFormat: String)

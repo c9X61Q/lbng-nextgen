@@ -13,7 +13,12 @@ android {
         applicationId = "dev.lbng.companion"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
     }
+}
+
+dependencies {
+    // Match the LZ4 implementation bundled with Minecraft 26.3.
+    implementation("at.yawk.lz4:lz4-java:1.10.1")
 }
