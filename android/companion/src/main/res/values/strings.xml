@@ -11,6 +11,7 @@
     <string name="loading">Loading the menu…</string>
     <string name="connected">Menu ready. Return to Minecraft.</string>
     <string name="failed">Connection failed. Check the port and pairing code, then retry.</string>
+    <string name="menu_failed">Paired, but the game menu could not load. Tap Connect to retry, or use the fallback menu in Minecraft.</string>
     <string name="lost">Game connection closed.</string>
     <string name="notification">LiquidBounce menu connection</string>
 </resources>

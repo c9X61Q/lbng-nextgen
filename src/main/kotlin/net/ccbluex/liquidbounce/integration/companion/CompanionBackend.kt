@@ -87,8 +87,9 @@ internal class CompanionBrowser(
             if (view != null) detach()
             return
         }
-        if (view?.matches(w, h) != true) {
-            detach()
+        val active = view
+        if (active == null || !active.matches(w, h) || CompanionSession.viewport(active.id) !== active) {
+            if (active != null) detach()
             view = CompanionSession.show(type, w, h)
         }
         if (!CompanionSession.connected) {

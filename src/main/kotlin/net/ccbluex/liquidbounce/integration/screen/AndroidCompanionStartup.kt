@@ -2,8 +2,8 @@
 package net.ccbluex.liquidbounce.integration.screen
 
 import net.ccbluex.liquidbounce.LiquidBounce
-import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
 import net.ccbluex.liquidbounce.integration.companion.CompanionSession
+import net.ccbluex.liquidbounce.integration.interop.ClientInteropServer
 import net.ccbluex.liquidbounce.lang.translation
 import net.ccbluex.liquidbounce.render.splash.SplashPhaseScreen
 import net.ccbluex.liquidbounce.render.splash.SplashTimeline
@@ -36,6 +36,7 @@ object AndroidCompanionStartup {
         private var cardWidth = 0
         private var cardHeight = 0
         private var cardTop = 0
+        private var started = false
 
         override fun init() {
             super.init()
@@ -56,8 +57,14 @@ object AndroidCompanionStartup {
                 mc.keyboardHandler.clipboard = CompanionSession.pairingCode.orEmpty()
                 copied = "liquidbounce.splash.companion.codeCopied"
             }.bounds(actionX + half + 8, actionY, half, BUTTON_HEIGHT).build())
+            val secondRow = actionY + BUTTON_HEIGHT + 8
+            addRenderableWidget(Button.builder(translation("liquidbounce.splash.companion.fallback")) {
+                CompanionSession.cancelTitle()
+                ScreenManager.useAndroidTitleFallback()
+                finishStartup()
+            }.bounds(actionX, secondRow, half, BUTTON_HEIGHT).build())
             addRenderableWidget(Button.builder(translation("liquidbounce.splash.error.quit")) { mc.stop() }
-                .bounds((width - actionWidth) / 2, actionY + BUTTON_HEIGHT + 8, actionWidth, BUTTON_HEIGHT).build())
+                .bounds(actionX + half + 8, secondRow, half, BUTTON_HEIGHT).build())
         }
 
         override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -76,7 +83,8 @@ object AndroidCompanionStartup {
                 cardTop + 32 + lines.size * LINE_HEIGHT, 0xFFB9C7FF.toInt())
             graphics.centeredText(font, translation("liquidbounce.splash.companion.code", CompanionSession.pairingCode.orEmpty()),
                 center, cardTop + 44 + lines.size * LINE_HEIGHT, 0xFFE4E7F3.toInt())
-            copied?.let {
+            val status = if (CompanionSession.connected) "liquidbounce.splash.companion.waitingForFrame" else copied
+            status?.let {
                 graphics.centeredText(font, translation(it),
                     center, cardTop + 56 + lines.size * LINE_HEIGHT, 0xFFB9C7FF.toInt())
             }
@@ -84,10 +92,16 @@ object AndroidCompanionStartup {
         }
 
         override fun tick() {
-            if (CompanionSession.titleReady()) {
+            if (!started && CompanionSession.titleReady()) {
                 LiquidBounce.logger.info("Android companion menu received. Continuing game startup.")
-                vanillaStart.run()
+                finishStartup()
             }
+        }
+
+        private fun finishStartup() {
+            if (started) return
+            started = true
+            vanillaStart.run()
         }
 
         private companion object {

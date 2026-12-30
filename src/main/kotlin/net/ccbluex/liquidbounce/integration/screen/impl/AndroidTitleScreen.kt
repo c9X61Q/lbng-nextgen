@@ -4,6 +4,7 @@ package net.ccbluex.liquidbounce.integration.screen.impl
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.integration.screen.ScreenManager
 import net.ccbluex.liquidbounce.integration.screen.nativeui.NativeGuiRenderer
+import net.ccbluex.liquidbounce.integration.screen.nativeui.SimpleClickGuiScreen
 import net.ccbluex.liquidbounce.lang.translation
 import net.ccbluex.liquidbounce.render.drawRoundedRect
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
@@ -46,7 +47,14 @@ internal class AndroidTitleScreen : Screen(Component.literal("LiquidBounce")) {
             val y = startY + index / columns * (cardHeight + GAP)
             val label = card.label?.let(Component::translatable) ?: title
             addRenderableWidget(MenuButton(label, x, y, cardWidth, cardHeight, card.icon) {
-                ScreenManager.openFromMenu(card.destination, this)
+                val menu = this
+                if (card.destination == "clickgui") {
+                    mc.gui.setScreen(object : SimpleClickGuiScreen() {
+                        override fun onClose() = mc.gui.setScreen(menu)
+                    })
+                } else {
+                    ScreenManager.openFromMenu(card.destination, menu)
+                }
             })
         }
     }

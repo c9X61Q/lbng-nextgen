@@ -10,6 +10,7 @@ import net.ccbluex.liquidbounce.event.events.GameRenderTaskQueueEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.integration.backend.browser.IntegrationBrowserSettings
+import net.ccbluex.liquidbounce.integration.screen.impl.AndroidTitleScreen
 import net.ccbluex.liquidbounce.integration.screen.impl.CustomMinecraftScreen
 import net.ccbluex.liquidbounce.integration.screen.impl.CustomStandaloneMinecraftScreen
 import net.ccbluex.liquidbounce.utils.client.clientLogger
@@ -29,6 +30,7 @@ internal object ScreenManager : EventListener {
     val browserSettings = IntegrationBrowserSettings(0, ModuleClickGui::invalidate)
     private val logger = clientLogger("ScreenManager")
     private var basicMode = env("LB_UI_BASIC_MODE", "net.ccbluex.liquidbounce.ui.basicMode")?.toBoolean() ?: false
+    private var androidTitleFallback = false
 
     private fun replaceTitleScreen() {
         if (basicMode || !LiquidBounce.isInitialized || mc.gui.screen() !is TitleScreen) {
@@ -36,6 +38,7 @@ internal object ScreenManager : EventListener {
         }
         runCatching {
             val screen = when {
+                androidTitleFallback -> AndroidTitleScreen()
                 BrowserBackendManager.isInitialized && !ClientInteropServer.isSkipping ->
                     CustomStandaloneMinecraftScreen(screenType = CustomScreenType.TITLE)
                 else -> return
@@ -47,6 +50,10 @@ internal object ScreenManager : EventListener {
     fun useBasicMode() {
         basicMode = true
         mc.gui.setScreen(TitleScreen())
+    }
+
+    fun useAndroidTitleFallback() {
+        androidTitleFallback = true
     }
 
     fun openFromMenu(name: String): Boolean {

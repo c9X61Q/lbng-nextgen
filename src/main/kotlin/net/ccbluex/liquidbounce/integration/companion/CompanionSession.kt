@@ -4,10 +4,15 @@ package net.ccbluex.liquidbounce.integration.companion
 import com.mojang.blaze3d.platform.NativeImage
 import net.ccbluex.liquidbounce.integration.screen.CustomScreenType
 import java.security.SecureRandom
+import kotlin.math.sqrt
 
 /** Only live, visible pages are published. A new id invalidates in-flight frames after a resize or reopen. */
 internal object CompanionSession {
-    const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+    const val MAX_PNG_BYTES = 4 * 1024 * 1024
+    private const val LEGACY_MAX_WIDTH = 1280
+    private const val LEGACY_MAX_HEIGHT = 900
+    private const val MAX_FRAME_EDGE = 2880
+    private const val MAX_FRAME_PIXELS = 2880 * 1440
     private const val MAX_INPUT_EVENTS = 128
     private const val PAIR_RETRY_NANOS = 500_000_000L
     private const val TIMEOUT_NANOS = 10_000_000_000L
@@ -18,6 +23,7 @@ internal object CompanionSession {
     private var sequence = 0L
     private var nextPairAttempt = 0L
     private var startup: Viewport? = null
+    private var lz4Frames = false
 
     @Volatile
     private var lastPoll = 0L
@@ -43,6 +49,12 @@ internal object CompanionSession {
     fun titleReady() = startup?.id in frames
 
     @Synchronized
+    fun cancelTitle() {
+        startup?.let { hide(it.id) }
+        startup = null
+    }
+
+    @Synchronized
     fun show(type: CustomScreenType, width: Int, height: Int): Viewport {
         // Transfer the decoded first frame to the actual title screen, without a second page load.
         if (type == CustomScreenType.TITLE) {
@@ -57,7 +69,12 @@ internal object CompanionSession {
     }
 
     private fun create(type: CustomScreenType, width: Int, height: Int): Viewport {
-        val scale = minOf(1.0, 1280.0 / width, 900.0 / height)
+        val scale = if (lz4Frames) {
+            minOf(1.0, MAX_FRAME_EDGE.toDouble() / maxOf(width, height),
+                sqrt(MAX_FRAME_PIXELS.toDouble() / width / height))
+        } else {
+            minOf(1.0, LEGACY_MAX_WIDTH.toDouble() / width, LEGACY_MAX_HEIGHT.toDouble() / height)
+        }
         val view = Viewport(++sequence, type.routeName, (width * scale).toInt().coerceAtLeast(1),
             (height * scale).toInt().coerceAtLeast(1), width, height)
         views[view.id] = view
@@ -78,17 +95,24 @@ internal object CompanionSession {
         frames.clear()
         inputEvents.clear()
         startup = null
+        lz4Frames = false
         pairingCode = null
         lastPoll = 0L
     }
 
     @Synchronized
-    fun pair(code: String?): Boolean {
+    fun pair(code: String?, supportsLz4: Boolean): Boolean {
         val now = System.nanoTime()
         val expected = pairingCode ?: return false
         if (nextPairAttempt != 0L && now - nextPairAttempt < 0) return false
         nextPairAttempt = now + PAIR_RETRY_NANOS
-        return code == expected
+        if (code != expected) return false
+        if (lz4Frames != supportsLz4) {
+            lz4Frames = supportsLz4
+            views.keys.toList().forEach(::hide)
+            startup = startup?.let { create(CustomScreenType.TITLE, it.sourceWidth, it.sourceHeight) }
+        }
+        return true
     }
 
     @Synchronized

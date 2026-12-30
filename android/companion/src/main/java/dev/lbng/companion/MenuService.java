@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.webkit.CookieManager;
 
 import org.json.JSONArray;
@@ -38,8 +39,14 @@ public final class MenuService extends Service {
     private static final String CHANNEL = "menu";
     private static final String API = "/api/v1/android-companion";
     private static final String TITLE = "/resource/liquidbounce/#/title?static";
+    private static final String FRAME_FORMAT_HEADER = "X-LiquidBounce-Frame-Format";
+    private static final String LZ4_RGBA = "application/x-lbng-lz4-rgba";
+    private static final int MAX_FRAME_EDGE = 2880;
+    private static final int MAX_FRAME_PIXELS = 2880 * 1440;
     private static final int IO_TIMEOUT_MS = 2000;
     private static final int CONNECTION_GRACE_MS = 8000;
+    private static final int FIRST_FRAME_TIMEOUT_MS = 20_000;
+    private static final String TAG = "LiquidBounceCompanion";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Connection connected;
@@ -79,7 +86,9 @@ public final class MenuService extends Service {
 
     @Override public void onDestroy() {
         closeConnection();
-        if (status != R.string.failed && status != R.string.lost) status = R.string.idle;
+        if (status != R.string.failed && status != R.string.menu_failed && status != R.string.lost) {
+            status = R.string.idle;
+        }
         super.onDestroy();
     }
 
@@ -95,10 +104,15 @@ public final class MenuService extends Service {
         private final String origin;
         private final ScheduledExecutorService requests = Executors.newSingleThreadScheduledExecutor();
         private String cookie;
+        private boolean lz4Frames;
         private long lastSuccess;
         private long sequence;
         private volatile boolean closed;
         private volatile boolean everUploaded;
+        private final Runnable firstFrameTimeout = () -> {
+            Log.w(TAG, "Paired, but the game has not accepted a menu frame");
+            fail(this, R.string.menu_failed);
+        };
 
         Connection(int port) { origin = "http://127.0.0.1:" + port; }
 
@@ -116,6 +130,7 @@ public final class MenuService extends Service {
                                     return;
                                 }
                                 status = R.string.loading;
+                                main.postDelayed(firstFrameTimeout, FIRST_FRAME_TIMEOUT_MS);
                                 lastSuccess = SystemClock.elapsedRealtime();
                                 requests.scheduleWithFixedDelay(this::poll, 0, 25, TimeUnit.MILLISECONDS);
                             });
@@ -131,12 +146,14 @@ public final class MenuService extends Service {
             try {
                 request.setRequestMethod("POST");
                 request.setRequestProperty("X-LiquidBounce-Pair-Code", code);
+                request.setRequestProperty(FRAME_FORMAT_HEADER, LZ4_RGBA);
                 JSONObject reply = readJson(request);
                 String auth = reply.getString("auth");
                 if (!auth.matches("[a-zA-Z0-9_-]{1,256}") || !TITLE.equals(reply.getString("page"))) {
                     throw new IOException("Invalid pairing response");
                 }
                 cookie = "lb_auth=" + auth;
+                lz4Frames = LZ4_RGBA.equals(reply.optString("frameFormat"));
             } finally {
                 request.disconnect();
             }
@@ -182,15 +199,18 @@ public final class MenuService extends Service {
                     if (displays.containsKey(id)) continue;
                     int width = view.getInt("width");
                     int height = view.getInt("height");
-                    if (width < 1 || width > 1280 || height < 1 || height > 900) {
+                    int maxWidth = lz4Frames ? MAX_FRAME_EDGE : 1280;
+                    int maxHeight = lz4Frames ? MAX_FRAME_EDGE : 900;
+                    if (width < 1 || height < 1 || width > maxWidth || height > maxHeight ||
+                        (long) width * height > MAX_FRAME_PIXELS) {
                         throw new IllegalArgumentException("Invalid viewport");
                     }
                     String route = view.getString("route");
                     int sourceWidth = view.getInt("sourceWidth");
                     String url = origin + "/resource/liquidbounce/#/" + route + "?static&sourceWidth=" + sourceWidth;
-                    MenuDisplay display = new MenuDisplay(MenuService.this, url, route, width, height,
-                        png -> upload(id, png), () -> {
-                            if (displays.containsKey(id)) fail(this, R.string.failed);
+                    MenuDisplay display = new MenuDisplay(MenuService.this, url, route, width, height, lz4Frames,
+                        (bytes, length) -> upload(id, bytes, length), () -> {
+                            if (displays.containsKey(id)) fail(this, R.string.menu_failed);
                         });
                     displays.put(id, display);
                 }
@@ -200,40 +220,45 @@ public final class MenuService extends Service {
                     if (display != null) display.input(event);
                 }
             } catch (RuntimeException | JSONException e) {
-                android.util.Log.w("LiquidBounceCompanion", "Could not render the game interface", e);
-                fail(this, R.string.failed);
+                Log.w(TAG, "Could not render the game interface", e);
+                fail(this, R.string.menu_failed);
             }
         }
 
-        private void upload(long id, byte[] png) {
-            if (closed) return;
+        private boolean upload(long id, byte[] bytes, int length) {
+            if (closed) return true;
             try {
                 HttpURLConnection upload = open(API + "/frame?view=" + id);
                 try {
                     upload.setRequestMethod("POST");
-                    upload.setRequestProperty("Content-Type", "image/png");
+                    upload.setRequestProperty("Content-Type", lz4Frames ? LZ4_RGBA : "image/png");
                     upload.setRequestProperty("Cookie", cookie);
                     upload.setDoOutput(true);
-                    upload.setFixedLengthStreamingMode(png.length);
-                    try (var body = upload.getOutputStream()) { body.write(png); }
+                    upload.setFixedLengthStreamingMode(length);
+                    try (var body = upload.getOutputStream()) { body.write(bytes, 0, length); }
                     int response = upload.getResponseCode();
                     if (response == 204) {
-                        if (!everUploaded) {
-                            everUploaded = true;
-                            main.post(() -> { if (connected == this) status = R.string.connected; });
-                        }
+                        if (!everUploaded) main.post(this::menuReady);
+                    } else if (response == 408 || response == 429 || response >= 500) {
+                        return false;
                     } else if (response != 409) {
-                        fail(this, R.string.failed);
+                        Log.w(TAG, "Game rejected a menu frame (HTTP " + response + ")");
+                        fail(this, R.string.menu_failed);
                     }
+                    return true;
                 } finally {
                     upload.disconnect();
                 }
             } catch (IOException ignored) {
-                // A static page may not produce another frame after a transient transport failure.
-                main.postDelayed(() -> {
-                    if (connected == this && displays.containsKey(id)) displays.get(id).redraw();
-                }, 250);
+                return false;
             }
+        }
+
+        private void menuReady() {
+            if (connected != this || everUploaded) return;
+            everUploaded = true;
+            main.removeCallbacks(firstFrameTimeout);
+            status = R.string.connected;
         }
 
         private JSONObject readJson(HttpURLConnection request) throws IOException, JSONException {
@@ -259,6 +284,7 @@ public final class MenuService extends Service {
 
         void close() {
             closed = true;
+            main.removeCallbacks(firstFrameTimeout);
             requests.shutdownNow();
         }
     }
