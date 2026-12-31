@@ -16,6 +16,7 @@ import net.ccbluex.liquidbounce.flightmodel.InterceptionGeometry
 import net.minecraft.core.Direction.Axis
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import kotlin.math.abs
 
 internal fun verticalEntry(v: Vec3, age: Int, fire: Int, origin: Vec3, motion: Vec3, neural: Boolean? = null): Intercept? {
     val n: Int = age - fire - 1
@@ -132,7 +133,7 @@ internal fun liveEntryAt(
             } else {
                 prior
             }
-            val error = .25 * kotlin.math.abs(age - peak) - chance
+            val error = .25 * abs(age - peak) - chance
             if (best == null || error < best.error) best = Intercept(candidate.direction(), age, error)
         }
     }

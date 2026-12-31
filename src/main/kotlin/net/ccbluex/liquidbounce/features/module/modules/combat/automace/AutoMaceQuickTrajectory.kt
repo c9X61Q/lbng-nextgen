@@ -14,10 +14,6 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMace
 import net.minecraft.core.Direction.Axis
 import net.minecraft.world.phys.Vec3
 
-internal fun quick(target: Vec3, inherited: Vec3): AutoMaceFlightPlan? {
-    return quick(target, inherited, 3, Vec3.ZERO, true)
-}
-
 internal fun quick(
     target: Vec3,
     inherited: Vec3,
@@ -67,14 +63,6 @@ internal fun quick(
         }
     }
     return best
-}
-
-internal fun quickShot(v: Vec3, target: Vec3, elapsed: Int, origin: Vec3): JumpShot? {
-    return quickShot(v, target, elapsed, origin, null)
-}
-
-internal fun quickShot(v: Vec3, target: Vec3, elapsed: Int, origin: Vec3, drift: Vec3?): JumpShot? {
-    return quickShot(v, target, elapsed, origin, drift, false)
 }
 
 @JvmOverloads

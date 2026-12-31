@@ -22,7 +22,6 @@ import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.A
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceImpactKt.clutchWindow;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceImpactKt.needsClutch;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceImpactKt.preferEmpty;
-import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceMotionKt.airMotion;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceMotionKt.apex;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceMotionKt.initialVelocity;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceMotionKt.nextMotion;
@@ -32,8 +31,11 @@ import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.A
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceWindTrajectoryKt.entryChance;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceWindTrajectoryKt.intercept;
 
+import net.ccbluex.agent.v26_3.GameTypesKt;
+import net.ccbluex.liquidbounce.test.MinecraftBootstrap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.function.UnaryOperator;
@@ -41,6 +43,13 @@ import java.util.function.UnaryOperator;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MaceFlightPlanTest {
+    @BeforeAll
+    static void loadGameTypesAndModels() {
+        MinecraftBootstrap.INSTANCE.ensureInitialized();
+        GameTypesKt.defineGameTypes();
+        AutoMaceFlightModels.INSTANCE.preload();
+    }
+
     @Test
     void liveInterceptionStillRequiresAnEntryIntoTheWindCharge() {
         Vec3 velocity = new Vec3(.54, 1.4, .22);
@@ -107,7 +116,7 @@ class MaceFlightPlanTest {
     void fallingTargetMovesDownDuringThePearlFlight() {
         var box = new net.minecraft.world.phys.AABB(-.3, 9.3, 6.7, .3, 11.25, 7.3);
         var shot = directHit(box, new Vec3(0, -.3, 0), Vec3.ZERO,
-            v -> airMotion(v, .08));
+            v -> nextMotion(v, false));
         assertNotNull(shot);
         assertTrue(shot.destination().y < 8);
         assertTrue(shot.tick() <= 8);
@@ -151,7 +160,7 @@ class MaceFlightPlanTest {
         var displacement = Vec3.ZERO;
         for (int i = 0; i < 3; i++) {
             displacement = displacement.add(velocity);
-            velocity = velocity.with(net.minecraft.core.Direction.Axis.Y, airMotion(velocity, .08).y);
+            velocity = velocity.with(net.minecraft.core.Direction.Axis.Y, nextMotion(velocity, false).y);
         }
         assertEquals(0, velocity.distanceTo(
             velocityAfterSample(displacement, 3, .08)), 1e-8);
@@ -195,9 +204,10 @@ class MaceFlightPlanTest {
 
     @Test
     void fallingWindBurstUsesTheLastAirborneImpactWindow() {
-        assertFalse(clutchWindow(7.504, 1.62, -1.119, -1.175));
-        assertTrue(clutchWindow(5.098, 1.62, -1.230, -1.284));
-        assertTrue(clutchWindow(3.814, 1.62, -1.284, -1.337));
+        assertFalse(clutchWindow(5, 4));
+        assertFalse(clutchWindow(5, 5));
+        assertTrue(clutchWindow(3, 3));
+        assertTrue(clutchWindow(2, 3));
     }
 
     @Test
@@ -245,7 +255,7 @@ class MaceFlightPlanTest {
         assertNotNull(shot);
         double height = position(plan.pearl().scale(1.5), shot.shot().age()).y;
         assertTrue(height > 20);
-        assertTrue(height > quick(target, Vec3.ZERO).destination().y);
+        assertTrue(height > quick(target, Vec3.ZERO, 3, Vec3.ZERO, true).destination().y);
     }
 
     @Test
@@ -269,10 +279,10 @@ class MaceFlightPlanTest {
     void quickPearlPlansAnEarlyInterceptAboveTheTarget() {
         for (double distance : new double[]{5.8, 10, 18, 28, 36, 42}) {
             var target = new Vec3(0, -1.62, distance);
-            var plan = quick(target, Vec3.ZERO);
+            var plan = quick(target, Vec3.ZERO, 3, Vec3.ZERO, true);
             assertNotNull(plan, "range " + distance);
             var v = plan.pearl().scale(1.5);
-            var jump = quickShot(v, target, 3, Vec3.ZERO);
+            var jump = quickShot(v, target, 3, Vec3.ZERO, null, false);
             assertNotNull(jump);
             assertTrue(jump.fireAt() >= 3);
             assertTrue(jump.jumpAt() < 0 || jump.jumpAt() >= 3);
@@ -292,14 +302,14 @@ class MaceFlightPlanTest {
         var plan = quick(target, up, 8, floor, true);
         assertNotNull(plan);
         assertTrue(plan.tick() < 60 && plan.destination().y < 12);
-        var shot = quickShot(plan.pearl().scale(1.5).add(up), target, 8, floor);
+        var shot = quickShot(plan.pearl().scale(1.5).add(up), target, 8, floor, null, false);
         assertNotNull(shot);
         assertTrue(shot.fireAt() >= 8);
         Vec3 moving = new Vec3(0, 0, .22);
         Vec3 near = new Vec3(0, -1.62, 6);
         var run = quick(near, moving, 3, Vec3.ZERO, false);
         assertNotNull(run);
-        var wind = quickShot(run.pearl().scale(1.5).add(moving), near, 3, moving.scale(3), moving);
+        var wind = quickShot(run.pearl().scale(1.5).add(moving), near, 3, moving.scale(3), moving, false);
         assertNotNull(wind);
         assertEquals(-1, wind.jumpAt());
     }

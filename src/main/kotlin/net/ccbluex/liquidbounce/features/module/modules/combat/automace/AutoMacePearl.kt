@@ -10,6 +10,8 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.aiming.RotationManager
+import net.ccbluex.liquidbounce.utils.entity.fallingPlayer
 import net.ccbluex.liquidbounce.features.module.modules.combat.automace.ModuleAutoMace.Phase
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.item.getEnchantment
@@ -38,28 +40,8 @@ internal fun ModuleAutoMace.tryPearlApproach(p: LocalPlayer, enemy: LivingEntity
     return true
 }
 
-private fun ModuleAutoMace.remainingAirTicks(p: LocalPlayer): Int {
-    val feet: Vec3 = p.position()
-    val floor =
-        p.level()
-            .clip(
-                ClipContext(
-                    feet,
-                    feet.add(0.0, -48.0, 0.0),
-                    ClipContext.Block.COLLIDER,
-                    ClipContext.Fluid.NONE,
-                    p,
-                )
-            )
-    val ground: Double =
-        if (floor.getType() == HitResult.Type.BLOCK) {
-            floor.getLocation().y
-        } else {
-            checkNotNull(target).getY()
-        }
-    val landing = landing(Vec3.ZERO, p.getDeltaMovement(), feet.y - ground, 0)
-    return if (landing == null) 37 else landing.age
-}
+private fun remainingAirTicks(p: LocalPlayer): Int =
+    p.fallingPlayer(RotationManager.movementYaw).findCollision(36)?.let { it.tick + 1 } ?: 37
 
 internal fun ModuleAutoMace.wantsAirPearl(p: LocalPlayer, gap: Double): Boolean {
     return gap > (if (spear(p) >= 0) 9 else 5) && pearl(p) >= 0 && charge(p) >= 0
@@ -84,7 +66,7 @@ internal fun ModuleAutoMace.tryAirPearl(p: LocalPlayer, reach: Double): Boolean 
     val vy: Double = p.getDeltaMovement().y
     if (
         vy > 0.06 &&
-            remaining - Math.ceil((vy - 0.06) / 0.08) >= Math.max(21.0, Math.ceil(gap / 1.3) + 4)
+            remaining - Math.ceil((vy - 0.06) / LivingEntity.DEFAULT_BASE_GRAVITY) >= Math.max(21.0, Math.ceil(gap / 1.3) + 4)
     ) {
         return false
     }
@@ -159,7 +141,7 @@ private fun ModuleAutoMace.planPearl(
 ): Boolean {
     val direct = planner(offset)
     if (direct != null && launchPearl(p, slot, direct, inherited, next)) return true
-    if (!heightFollowUp || next == Phase.WIND_FOLLOW && closeBoost) return false
+    if (isAimingProjectile || !heightFollowUp || next == Phase.WIND_FOLLOW && closeBoost) return false
 
     val enemy = target ?: return false
     val lanceSlot = spear(p)
@@ -179,7 +161,10 @@ private fun ModuleAutoMace.planPearl(
         val remaining = eye.add(offset).subtract(arrival)
         if (!canFollowUp(remaining, p.entityInteractionRange(), level, canGlide) ||
             !clear(p, arrival.add(0.0, p.eyeHeight.toDouble(), 0.0), enemy.eyePosition)) continue
-        if (!launchPearl(p, slot, plan, inherited, next)) continue
+        if (!launchPearl(p, slot, plan, inherited, next)) {
+            if (isAimingProjectile) return false
+            continue
+        }
         pearlRelayTarget = eye.add(waypoint)
         return true
     }

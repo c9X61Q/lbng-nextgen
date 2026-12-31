@@ -10,6 +10,8 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.minecraft.world.entity.player.Inventory
+import net.ccbluex.liquidbounce.utils.client.SilentHotbar
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.inventory.ContainerInput
 
@@ -20,17 +22,23 @@ internal fun ModuleAutoMace.releaseHand(p: LocalPlayer) {
 
 internal fun ModuleAutoMace.withItem(p: LocalPlayer, slot: Int, action: () -> Boolean): Boolean {
     val previous: Int = p.getInventory().getSelectedSlot()
-    if (slot >= 9) swap(p, slot, previous) else select(p, slot)
+    val fromInventory = slot >= Inventory.SELECTION_SIZE
+    if (fromInventory) swap(p, slot, previous)
+    val equippedSlot = if (fromInventory) previous else slot
     try {
+        if (!select(p, equippedSlot)) return false
         return action()
     } finally {
-        if (slot >= 9) swap(p, slot, previous) else select(p, previous)
+        if (p.inventory.selectedSlot == equippedSlot) select(p, previous)
+        if (fromInventory) swap(p, slot, previous)
     }
 }
 
-internal fun ModuleAutoMace.select(p: LocalPlayer, slot: Int) {
-    p.getInventory().setSelectedSlot(slot)
+internal fun ModuleAutoMace.select(p: LocalPlayer, slot: Int): Boolean {
+    if (!Inventory.isHotbarSlot(slot) || !SilentHotbar.selectSlotSilently(this, slot, 2)) return false
+    p.inventory.selectedSlot = slot
     checkNotNull(mc.gameMode).ensureHasSentCarriedItem()
+    return true
 }
 
 internal fun ModuleAutoMace.swap(p: LocalPlayer, slot: Int, hotbar: Int) {

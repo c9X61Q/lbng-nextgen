@@ -12,7 +12,6 @@ package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
 import kotlin.jvm.optionals.getOrNull
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
-import net.ccbluex.liquidbounce.utils.aiming.RotationTarget
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.kotlin.Priority
 import net.ccbluex.liquidbounce.utils.math.getNearestPoint
@@ -58,15 +57,10 @@ internal fun ModuleAutoMace.canStrike(p: LocalPlayer, reach: Double, box: AABB):
             .getType() == HitResult.Type.MISS
 }
 
-internal fun ModuleAutoMace.aim(rotation: Rotation) {
-    val p = mc.player ?: return
-    if (!silent) {
-        p.yRot = rotation.yaw
-        p.xRot = rotation.pitch
-    }
-    RotationManager.setRotationTarget(
-        RotationTarget(rotation),
-        Priority.IMPORTANT_FOR_USAGE_3,
-        this,
-    )
+internal fun ModuleAutoMace.aim(rotation: Rotation) =
+    RotationManager.setRotationTarget(rotations.toRotationTarget(rotation), Priority.IMPORTANT_FOR_USAGE_3, this)
+
+internal fun ModuleAutoMace.aimProjectile(rotation: Rotation): Boolean {
+    aim(rotation)
+    return RotationManager.actualServerRotation.directionAngleTo(rotation) <= 0.5f
 }

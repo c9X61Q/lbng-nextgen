@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 package net.ccbluex.liquidbounce.flightmodel
 
+import net.ccbluex.agent.v26_3.toMinecraft
+import net.ccbluex.agent.v26_3.toAgent
+import net.ccbluex.agent.simulation.ElytraMotion
+import net.minecraft.world.entity.LivingEntity
 import net.ccbluex.liquidbounce.utils.client.logger
 import net.minecraft.world.phys.Vec3
 import java.io.IOException
@@ -15,14 +19,24 @@ object AutoMaceFlightModels {
     const val GLIDE_PITCH = -45f
     const val GLIDE_TICKS = 4
 
-    private val intercept = ThreadLocal.withInitial { load("intercept", 8, 1) }
-    private val glide = ThreadLocal.withInitial { load("glide", 3, 6) }
-    private val lunge = ThreadLocal.withInitial { load("lunge", 9, 9) }
+    @Volatile
+    private var intercept: ThreadLocal<Evaluation>? = null
+    @Volatile
+    private var glide: ThreadLocal<Evaluation>? = null
+    @Volatile
+    private var lunge: ThreadLocal<Evaluation>? = null
+
+    @JvmName("preload")
+    internal fun preload() {
+        intercept = load("intercept", 8, 1)
+        glide = load("glide", 3, 6)
+        lunge = load("lunge", 9, 9)
+    }
 
     /** Returns learned hit probability with a geometric fallback outside the training range. */
     @JvmStatic
     fun interceptionChance(start: Vec3, step: Vec3, half: Double, spread: Double, prior: Double): Double {
-        val evaluation = intercept.get() ?: return prior
+        val evaluation = intercept?.get() ?: return prior
         // The hitbox is cubic. Reflect negative motion and order the axes by segment length.
         val input = evaluation.input
         input[0] = reflected(start.x, step.x, half)
@@ -46,7 +60,7 @@ object AutoMaceFlightModels {
     /** Four unobstructed ticks at [GLIDE_PITCH] with normal gravity. */
     @JvmStatic
     fun glideForecast(velocity: Vec3, yaw: Float): GlideForecast? {
-        val evaluation = glide.get() ?: return null
+        val evaluation = glide?.get() ?: return null
         val forward = Vec3.directionFromRotation(0f, yaw)
         val right = Vec3(forward.z, 0.0, -forward.x)
         val input = evaluation.input
@@ -63,37 +77,20 @@ object AutoMaceFlightModels {
 
     @JvmStatic
     fun geometricGlide(velocity: Vec3, yaw: Float): GlideForecast {
-        val forward = Vec3.directionFromRotation(0f, yaw)
-        val right = Vec3(forward.z, 0.0, -forward.x)
-        val pitch = Math.toRadians(-GLIDE_PITCH.toDouble())
-        val lift = cos(pitch) * cos(pitch)
-        val thrust = sin(pitch) * .04
-        var sideways = velocity.dot(right)
-        var vertical = velocity.y
-        var longitudinal = velocity.dot(forward)
+        var motion = velocity.toAgent()
         var displacement = Vec3.ZERO
         repeat(GLIDE_TICKS) {
-            val speed = Math.hypot(sideways, longitudinal)
-            vertical += .08 * (-1 + .75 * lift)
-            val convert = maxOf(-vertical, 0.0) * .1 * lift
-            vertical += convert + speed * thrust * 3.2
-            longitudinal += convert - speed * thrust
-            sideways *= .9
-            longitudinal += (speed - longitudinal) * .1
-            sideways *= .99f
-            vertical *= .98f
-            longitudinal *= .99f
-            displacement = displacement.add(right.scale(sideways)).add(0.0, vertical, 0.0)
-                .add(forward.scale(longitudinal))
+            motion = ElytraMotion.updateFallFlyingMovement(motion, yaw, GLIDE_PITCH, isBoosted = false)
+            displacement = displacement.add(motion.toMinecraft())
         }
-        return GlideForecast(displacement, right.scale(sideways).add(0.0, vertical, 0.0).add(forward.scale(longitudinal)))
+        return GlideForecast(displacement, motion.toMinecraft())
     }
 
     /** Four ticks of Lunge in air above a clear floor, with the model's correction to the geometric path. */
     @JvmStatic
     fun lungeDisplacement(velocity: Vec3, yaw: Float, pitch: Float, level: Int, height: Double): Vec3? {
         if (height < 0.35 || level !in 1..3 || pitch !in -28f..79f || velocity.y !in -0.55..0.75) return null
-        val evaluation = lunge.get() ?: return null
+        val evaluation = lunge?.get() ?: return null
         val forward = Vec3.directionFromRotation(0f, yaw)
         val right = Vec3(forward.z, 0.0, -forward.x)
         val sideways = velocity.dot(right)
@@ -118,7 +115,7 @@ object AutoMaceFlightModels {
         var rise = 0.0
         repeat(4) {
             rise += vy
-            vy = (vy - .08) * .98
+            vy = (vy - LivingEntity.DEFAULT_BASE_GRAVITY) * LivingEntity.BASE_VERTICAL_AIR_DRAG
         }
         return right.scale(sideways * travel).add(0.0, rise, 0.0)
             .add(forward.scale((longitudinal + .458 * level * cos(angle)) * travel))
@@ -142,13 +139,13 @@ object AutoMaceFlightModels {
         right.scale(values[offset].toDouble()).add(0.0, values[offset + 1].toDouble(), 0.0)
             .add(forward.scale(values[offset + 2].toDouble()))
 
-    private fun load(name: String, inputSize: Int, outputSize: Int): Evaluation? {
+    private fun load(name: String, inputSize: Int, outputSize: Int): ThreadLocal<Evaluation>? {
         return try {
             val resource = AutoMaceFlightModels::class.java.getResourceAsStream("$RESOURCE_PATH/$name.lbf")
                 ?: throw IOException("Missing AutoMace model $name")
             val model = FlightPredictor.load(resource)
             require(model.inputSize == inputSize && model.outputSize == outputSize) { "Wrong model shape" }
-            Evaluation(model)
+            ThreadLocal.withInitial { Evaluation(model) }
         } catch (error: IOException) {
             logger.warn("Unable to load AutoMace model {}", name, error)
             null

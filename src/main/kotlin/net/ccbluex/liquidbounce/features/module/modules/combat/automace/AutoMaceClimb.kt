@@ -16,7 +16,7 @@ internal fun ModuleAutoMace.canTriggerClimb(p: LocalPlayer, enemy: LivingEntity)
 
 internal fun ModuleAutoMace.tryPassiveClimb(p: LocalPlayer, enemy: LivingEntity, weaponSlot: Int): Boolean {
     if (!highAltitude.get() || !canTriggerClimb(p, enemy) || !p.hasLineOfSight(enemy)) return false
-    if (charge(p) >= 0 && launchClimb(p, enemy, weaponSlot)) return true
+    if (charge(p) >= 0 && (launchClimb(p, enemy, weaponSlot) || isAimingProjectile)) return true
     return airPearlStrike.get() && !enemy.onGround() && throwAtTarget(p, enemy)
 }
 

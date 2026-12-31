@@ -18,6 +18,7 @@
  */
 package net.ccbluex.liquidbounce
 
+import net.ccbluex.liquidbounce.flightmodel.AutoMaceFlightModels
 import com.mojang.blaze3d.systems.RenderSystem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineName
@@ -425,6 +426,11 @@ object LiquidBounce : EventListener {
         ConfigSystem.load(GlobalManager)
 
         taskManager = TaskManager(ioScope).apply {
+            launch("AutoMace flight models") { task ->
+                AutoMaceFlightModels.preload()
+                task.isCompleted = true
+            }
+
             if (!ClientInteropServer.isSkipping) {
                 BrowserBackendManager.makeDependenciesAvailable(this)
             }

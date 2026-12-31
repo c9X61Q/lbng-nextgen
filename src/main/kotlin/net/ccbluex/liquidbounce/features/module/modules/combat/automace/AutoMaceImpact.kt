@@ -23,23 +23,8 @@ internal fun needsClutch(
     return (drop + 1e-6 - safe) * multiplier >= 1
 }
 
-internal fun clutchWindow(
-    initialHeight: Double,
-    eyeHeight: Double,
-    inheritedY: Double,
-    initialNextY: Double,
-): Boolean {
-    var height = initialHeight
-    var nextY = initialNextY
-
-    val steps: Int = (Math.ceil((height + eyeHeight) / (1.5 - inheritedY))).toInt()
-    if (steps > 4) return false
-    for (tick in 0..<steps) {
-        height += nextY
-        nextY = (nextY - 0.08) * 0.98f
-    }
-    return height + nextY <= 0.15
-}
+internal fun clutchWindow(collisionTick: Int, flightTicks: Int) =
+    flightTicks in 1..4 && collisionTick <= flightTicks
 
 internal fun preferEmpty(
     ticks: Int,

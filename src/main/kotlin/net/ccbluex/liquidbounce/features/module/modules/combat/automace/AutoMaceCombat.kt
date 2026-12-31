@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.entity.PlayerSimulationCache
 import net.ccbluex.liquidbounce.features.module.modules.combat.automace.ModuleAutoMace.Phase
 import net.ccbluex.liquidbounce.utils.block.SwingMode
 import net.ccbluex.liquidbounce.utils.combat.attackEntity
@@ -41,7 +42,11 @@ internal fun ModuleAutoMace.trackTarget(p: LocalPlayer): Boolean {
     val fall = minOf(p.fallDistance, peakY - p.y)
     if (p.deltaMovement.y <= 0.12) chaseAtApex = false
     val canHit = p.deltaMovement.y < 0 && fall > 1.5 && canStrike(p, reach)
-    if (!canHit && pearlRelayTarget == null && tryPassiveClimb(p, enemy, heldSlot)) return true
+    if (!canHit && pearlRelayTarget == null &&
+        (tryPassiveClimb(p, enemy, heldSlot) || isAimingProjectile)
+    ) {
+        return true
+    }
     if (p.tickCount < nextStab) {
         if (!canStillSmash(p, reach)) protect(p)
         return true
@@ -54,22 +59,22 @@ private fun ModuleAutoMace.pursueOrRecover(p: LocalPlayer, reach: Double): Boole
     for (option in pursuitOrder.options) {
         if (option == Pursuit.SPEAR && spear(p) >= 0 && !canStillSmash(p, reach)) {
             protect(p)
-            if (protectedFall) return true
+            if (protectedFall || isAimingClutch) return true
         }
         val started = when (option) {
             Pursuit.PROJECTILES -> pearlRelayTarget == null && pursueWithProjectiles(p, reach)
             Pursuit.ELYTRA -> startGlide(p, reach)
             Pursuit.SPEAR -> tryLunge(p, reach)
         }
-        if (started) return true
+        if (started || isAimingProjectile) return true
     }
     if (!canStillSmash(p, reach)) protect(p)
-    return protectedFall
+    return protectedFall || isAimingClutch
 }
 
 private fun ModuleAutoMace.pursueWithProjectiles(p: LocalPlayer, reach: Double): Boolean {
     val enemy = target ?: return false
-    if (pearlBoost.get() && rebound && chain && tryAirPearl(p, reach)) return true
+    if (pearlBoost.get() && rebound && chain && (tryAirPearl(p, reach) || isAimingProjectile)) return true
     return tryPearlApproach(p, enemy)
 }
 
@@ -122,7 +127,7 @@ private fun ModuleAutoMace.trackShield(
 internal fun ModuleAutoMace.breakShield(p: LocalPlayer, axe: Int, initialMace: Int) {
     var mace = initialMace
 
-    select(p, axe)
+    if (!select(p, axe)) return
     chargeSlot = -1
     if (!attackEntity(checkNotNull(target), SwingMode.DO_NOT_HIDE)) {
         select(p, heldSlot)
@@ -199,18 +204,13 @@ internal fun ModuleAutoMace.selectNextTarget(p: LocalPlayer) {
 }
 
 internal fun ModuleAutoMace.canStillSmash(p: LocalPlayer, reach: Double): Boolean {
-    if (!p.hasLineOfSight(checkNotNull(target))) return false
-    var eye: Vec3 = p.getEyePosition()
-    var velocity: Vec3 = p.getDeltaMovement()
-    for (t in 1..5) {
-        eye = eye.add(velocity)
-        if (eye.y <= checkNotNull(target).getY() + p.getEyeHeight()) break
-        if (checkNotNull(target).getBoundingBox().distanceToSqr(eye) < reach * reach) {
-            return true
-        }
-        velocity = nextMotion(velocity, false)
-    }
-    return false
+    val enemy = target ?: return false
+    if (!p.hasLineOfSight(enemy)) return false
+    val minimumY = enemy.y + p.eyeHeight
+    return PlayerSimulationCache.getSimulationForLocalPlayer().simulateBetween(1..5)
+        .map { it.pos.add(0.0, p.eyeHeight.toDouble(), 0.0) }
+        .takeWhile { it.y > minimumY }
+        .any { enemy.boundingBox.distanceToSqr(it) < reach * reach }
 }
 
 internal fun ModuleAutoMace.prepareSmashHand(p: LocalPlayer, reach: Double, swordCharge: Float) {
@@ -219,14 +219,10 @@ internal fun ModuleAutoMace.prepareSmashHand(p: LocalPlayer, reach: Double, swor
         return
     }
 
-    var height: Double = p.getEyeY() - checkNotNull(target).getBoundingBox().maxY - reach
-    var vy: Double = p.getDeltaMovement().y
-    var remaining: Int = 0
-    while ((height > 0 || vy > 0) && remaining < 60) {
-        height += vy
-        vy = (vy - 0.08) * 0.98
-        remaining++
-    }
+    val strikeY = checkNotNull(target).boundingBox.maxY + reach - p.eyeHeight
+    val remaining = PlayerSimulationCache.getSimulationForLocalPlayer().simulateBetween(0..60)
+        .takeWhile { it.pos.y > strikeY || it.deltaMovement.y > 0 }
+        .count().coerceAtMost(60)
     val swordDelay: Double = 20 / p.getInventory().getItem(heldSlot).attackSpeed
     val emptyDelay: Double = 20 / ItemStack.EMPTY.attackSpeed
     if (

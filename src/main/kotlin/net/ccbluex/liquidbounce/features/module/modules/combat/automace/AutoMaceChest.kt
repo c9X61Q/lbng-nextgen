@@ -38,19 +38,31 @@ private fun ModuleAutoMace.pickup(p: LocalPlayer, slot: Int) {
         .handleContainerInput(p.inventoryMenu.containerId, slot, 0, ContainerInput.PICKUP, p)
 }
 
-internal fun ModuleAutoMace.restoreChest(p: LocalPlayer?) {
-    if (chestSource < 0) return
-    val canSwap = mc.gameMode != null && p?.containerMenu === p?.inventoryMenu
-    if (
-        p != null && canSwap && p.inventoryMenu.carried.isEmpty &&
-            p.getItemBySlot(EquipmentSlot.CHEST).`is`(Items.ELYTRA) &&
-            ItemStack.isSameItemSameComponents(savedChest, p.getInventory().getItem(chestSource))
+internal fun ModuleAutoMace.restoreChest(p: LocalPlayer?, reset: Boolean = false) {
+    if (chestSource < 0 || !reset && !stowedElytra.isEmpty) return
+    if (p != null && mc.gameMode != null && p.containerMenu === p.inventoryMenu &&
+        p.inventoryMenu.carried.isEmpty
     ) {
-        swapChest(p, chestSource)
-        if (!p.getItemBySlot(EquipmentSlot.CHEST).`is`(Items.ELYTRA) && p.isFallFlying()) {
-            p.stopFallFlying()
+        val chest = p.getItemBySlot(EquipmentSlot.CHEST)
+        val stored = p.inventory.getItem(chestSource)
+        if (stowedElytra.isEmpty && (!reset || !startedWithElytra) && chest.item == Items.ELYTRA &&
+            ItemStack.isSameItemSameComponents(savedChest, stored)
+        ) {
+            val wings = chest.copy()
+            if (p.isFallFlying) p.stopFallFlying()
+            swapChest(p, chestSource)
+            if (startedWithElytra) {
+                stowedElytra = wings
+                return
+            }
+        } else if (!stowedElytra.isEmpty && ItemStack.isSameItem(stowedElytra, stored) &&
+            ItemStack.isSameItemSameComponents(savedChest, chest)
+        ) {
+            swapChest(p, chestSource)
         }
     }
     chestSource = -1
     savedChest = ItemStack.EMPTY
+    startedWithElytra = false
+    stowedElytra = ItemStack.EMPTY
 }

@@ -21,6 +21,8 @@ internal fun ModuleAutoMace.tick() {
         return
     }
     ticks++
+    isAimingProjectile = false
+    isAimingClutch = false
     if (updatePreparation(p)) return
     updateWindImpact(p)
     if (updateApproach(p) || landedOrTimedOut(p)) return

@@ -68,12 +68,12 @@ internal fun ModuleAutoMace.prepareLaunch(p: LocalPlayer) {
     val radius = if (extended) maxOf(range, targetRange) else range
     val hasGear = weaponSlot >= 0 && mace(p) >= 0
     if (
-        !hasGear || !p.onGround() || ticks > 6 || enemy == null || !valid(enemy) || !p.hasLineOfSight(enemy)
+        !hasGear || !p.onGround() || ticks > 60 || enemy == null || !valid(enemy) || !p.hasLineOfSight(enemy)
     ) {
         reset(p)
         return
     }
-    if (tryPassiveClimb(p, enemy, weaponSlot)) return
+    if (tryPassiveClimb(p, enemy, weaponSlot) || isAimingProjectile) return
     if (!inRange(p, enemy, radius, false)) {
         reset(p)
         return
@@ -106,10 +106,10 @@ private fun ModuleAutoMace.planLaunch(
     if (tryQuickBoost) {
         if (heldSlot < 0) equip(p, weaponSlot)
         val slot = pearl(p)
-        if (slot >= 0 && startPearl(p, slot)) return
+        if (slot >= 0 && (startPearl(p, slot) || isAimingProjectile)) return
     }
     closeBoost = false
-    if (canApproach && (preferPearl || !hasCharge) && tryPearlApproach(p, enemy)) return
+    if (canApproach && (preferPearl || !hasCharge) && (tryPearlApproach(p, enemy) || isAimingProjectile)) return
     if (tryQuickBoost && gap > 40 && canJumpAgain(p)) {
         jumpAt = p.tickCount + 1
         enter(Phase.HOP)
@@ -121,7 +121,7 @@ private fun ModuleAutoMace.planLaunch(
     }
     val hasAlternative = closing || glider || spear || inReach
     if (!hasAlternative) {
-        if (canApproach && tryPearlApproach(p, enemy)) return
+        if (canApproach && (tryPearlApproach(p, enemy) || isAimingProjectile)) return
         reset(p)
         return
     }
@@ -131,11 +131,10 @@ private fun ModuleAutoMace.planLaunch(
 
 private fun ModuleAutoMace.launchWindCharge(p: LocalPlayer, weaponSlot: Int) {
     val down = Rotation(p.yRot, 90.0f).normalize()
-    aim(down)
-    if (RotationManager.serverRotation.directionAngleTo(down) > 2f) return
+    if (!aimProjectile(down)) return
     if (heldSlot < 0) equip(p, weaponSlot)
     val slot = charge(p)
-    if (slot < 0 || !projectile(p, slot, down)) {
+    if (slot < 0 || !useProjectile(p, slot, RotationManager.actualServerRotation)) {
         reset(p)
         return
     }
@@ -158,7 +157,7 @@ internal fun ModuleAutoMace.tickHop(p: LocalPlayer) {
         return
     }
     val verticalSpeed = movement(p).y
-    if (!p.onGround() && verticalSpeed in 0.0..0.17 && !startPearl(p, slot)) reset(p)
+    if (!p.onGround() && verticalSpeed in 0.0..0.17 && !startPearl(p, slot) && !isAimingProjectile) reset(p)
 }
 
 private fun hasLaunchSpace(p: LocalPlayer, height: Double) =

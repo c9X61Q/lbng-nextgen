@@ -10,6 +10,10 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.combat.CustomTargets
+import net.ccbluex.liquidbounce.utils.client.SilentHotbar
+import net.ccbluex.liquidbounce.utils.aiming.RotationManager
+import net.ccbluex.liquidbounce.utils.aiming.RotationsValueGroup
 import com.google.gson.JsonObject
 import net.ccbluex.liquidbounce.config.types.group.ToggleableValueGroup
 import net.ccbluex.liquidbounce.config.types.group.ValueGroup
@@ -26,7 +30,6 @@ import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.block.SwingMode
-import net.ccbluex.liquidbounce.utils.combat.shouldBeAttacked
 import net.ccbluex.liquidbounce.utils.entity.useItem
 import net.ccbluex.liquidbounce.utils.inventory.HotbarItemSlot
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput
@@ -36,7 +39,6 @@ import net.minecraft.tags.ItemTags
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl
 import net.minecraft.world.inventory.InventoryMenu
 import net.minecraft.world.item.ItemStack
@@ -47,15 +49,15 @@ import net.minecraft.world.phys.Vec3
 object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal const val PEARL_STRIKE_WINDOW: Int = 6
 
+    private val targets = tree(CustomTargets(this, combat = true))
     internal val range by float("Range", 3f, 1f..5f, "m").mapReadOnly(Float::toDouble)
     internal val targetRange by float("TargetRange", 50f, 3f..50f, "m").mapReadOnly(Float::toDouble)
     internal val autoMove by boolean("AutoMove", true)
-    internal val silent by boolean("SilentRotation", true)
+    internal val rotations = tree(RotationsValueGroup(this))
     internal val autoSwap by boolean("AutoSwap", true)
     internal val chain by boolean("WindBurstChain", true)
     internal val clutch by boolean("WindChargeClutch", true)
     internal val inventory by boolean("Inventory", true)
-    @JvmField val playersOnly = boolean("PlayersOnly", true)
     internal enum class Technology(override val tag: String) : Tagged {
         GEOMETRY("Geometry"), NEURAL("NeuralNetwork")
     }
@@ -111,6 +113,8 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal val CHEST_SLOT: Int = InventoryMenu.ARMOR_SLOT_START + 1
     internal var chestSource: Int = -1
     internal var savedChest: ItemStack = ItemStack.EMPTY
+    internal var startedWithElytra = false
+    internal var stowedElytra: ItemStack = ItemStack.EMPTY
     internal var glideUsed: Boolean = false
     internal var rebound: Boolean = false
     internal var burstHit: Boolean = false
@@ -144,11 +148,17 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal var peakY: Double = 0.0
     internal var jumpAt: Int = -1
     internal var protectedFall: Boolean = false
+    internal var isAimingProjectile = false
+    internal var isAimingClutch = false
     internal var healthBeforeHit: Float = 0f
 
-    private val combat = handler<RotationUpdateEvent> { tick() }
+    @Suppress("unused")
+    private val combatHandler = handler<RotationUpdateEvent> { tick() }
+    @Suppress("unused")
     private val movementHandler = handler<MovementInputEvent> { event -> mc.player?.let { move(it, event) } }
+    @Suppress("unused")
     private val worldHandler = handler<WorldChangeEvent> { reset(null) }
+    @Suppress("unused")
     private val teleportHandler =
         handler<PacketEvent> { event ->
             if (
@@ -200,8 +210,9 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
 
     internal fun projectile(p: LocalPlayer, slot: Int, rotation: Rotation): Boolean {
         val direction: Rotation = rotation.normalize()
-        aim(direction)
-        return useProjectile(p, slot, direction)
+        isAimingProjectile = !aimProjectile(direction)
+        if (isAimingProjectile) return false
+        return useProjectile(p, slot, RotationManager.actualServerRotation)
     }
 
     internal fun useProjectile(p: LocalPlayer, slot: Int, rotation: Rotation): Boolean {
@@ -227,16 +238,19 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
         return e != null &&
             e.isAlive() &&
             !e.isRemoved() &&
-            (!playersOnly.get() || e is Player) &&
-            e.shouldBeAttacked()
+            targets.shouldAttack(e)
     }
 
     internal fun reset(p: LocalPlayer?) {
-        restoreChest(p)
+        restoreChest(p, reset = true)
         glideUsed = false
+        isAimingProjectile = false
+        isAimingClutch = false
         if (p != null && mc.gameMode != null) {
             restoreEquipment(p)
         }
+        SilentHotbar.resetSlot(this)
+        if (p != null) mc.gameMode?.ensureHasSentCarriedItem()
         borrowedWeapon = ItemStack.EMPTY
         axeHotbar = -1
         axeSource = -1
