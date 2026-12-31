@@ -14,6 +14,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.phys.Vec3
 
 internal fun ModuleAutoMace.planFollowJump(p: LocalPlayer, elapsed: Int, origin: Vec3) {
+    if (followJump?.let { elapsed >= it.fireAt } == true) return
     val enemy = target ?: return
     val plan = flight ?: return
     val observed = observedPearl != null || elapsed >= 5

@@ -61,14 +61,19 @@ private fun ModuleAutoMace.followPearl(p: LocalPlayer, elapsed: Int): Boolean {
     val velocity = checkNotNull(pearlVelocity)
     val origin = p.eyePosition.subtract(eye)
     planFollowJump(p, elapsed, origin)
-    val jump = followJump
-    val ready = jump != null && elapsed == jump.fireAt && validFollowJump(p, jump)
-    if (jump != null && !ready && waitForFollowJump(p, elapsed, jump)) return true
-    followJump = null
-    if (jump != null && ready) {
+    val jump = followJump?.takeIf { elapsed < it.shot.age - 1 && validFollowJump(p, it) }
+    followJump = jump
+    if (jump != null && elapsed < jump.fireAt) {
+        aim(Rotation.fromRotationVec(jump.shot.direction))
+        return waitForFollowJump(p, elapsed, jump)
+    }
+    if (jump != null) {
         val age = jump.shot.age
         val shot = liveEntryAt(velocity, elapsed, origin, movement(p), age, age, neuralProjectile)
-        if (shot != null && fireIntercept(p, slot, elapsed, shot)) enter(Phase.TELEPORT)
+        if (shot != null && fireIntercept(p, slot, elapsed, shot)) {
+            followJump = null
+            enter(Phase.TELEPORT)
+        }
     }
     return false
 }
