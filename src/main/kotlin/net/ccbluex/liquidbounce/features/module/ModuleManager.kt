@@ -251,6 +251,7 @@ import net.ccbluex.liquidbounce.features.module.modules.render.customambience.Mo
 import net.ccbluex.liquidbounce.features.module.modules.render.esp.ModuleESP
 import net.ccbluex.liquidbounce.features.module.modules.render.hats.ModuleHats
 import net.ccbluex.liquidbounce.features.module.modules.render.hitfx.ModuleHitFX
+import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.ModuleWeaponModel
 import net.ccbluex.liquidbounce.features.module.modules.render.jumpeffect.ModuleJumpEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.murdermystery.ModuleMurderMystery
 import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
@@ -725,6 +726,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleZoom,
             ModuleItemChams,
             ModuleHandOutline,
+            ModuleWeaponModel,
             ModuleCrystalView,
             ModuleSkinChanger,
             ModuleProtectionZones,
