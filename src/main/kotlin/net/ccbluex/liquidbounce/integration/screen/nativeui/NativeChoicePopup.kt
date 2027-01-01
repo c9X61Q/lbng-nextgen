@@ -15,6 +15,7 @@ import net.ccbluex.liquidbounce.config.types.list.ChoiceListValue
 import net.ccbluex.liquidbounce.config.types.list.ItemListValue
 import net.ccbluex.liquidbounce.config.types.list.MultiChoiceListValue
 import net.ccbluex.liquidbounce.config.types.list.Tagged
+import net.ccbluex.liquidbounce.features.module.modules.combat.automace.PursuitOrder
 
 /**
  * One row of a multi-select popup. [isSelected] reads the owning [Value] instead of a copy, so the popup cannot
@@ -32,6 +33,20 @@ class ChoiceEntry(
 class ChoicePopup(
     val title: String,
     val entries: List<ChoiceEntry>,
+)
+
+internal fun pursuitSlotPopup(value: Value<*>, order: PursuitOrder, index: Int) = ChoicePopup(
+    "${valueDisplayName(value.name)} ${index + 1}",
+    order.choicesAt(index).map { choice ->
+        ChoiceEntry(
+            label = optionDisplayName(choice?.label ?: PursuitOrder.EMPTY),
+            isSelected = { (value.get() as PursuitOrder).slots[index] == choice },
+            toggle = {
+                val current = value.get() as PursuitOrder
+                if (choice in current.choicesAt(index)) value.setByString(current.replace(index, choice).tag)
+            },
+        )
+    },
 )
 
 fun choicePopupFor(value: Value<*>): ChoicePopup? = when (value) {

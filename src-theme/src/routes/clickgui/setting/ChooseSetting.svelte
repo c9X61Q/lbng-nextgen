@@ -1,12 +1,11 @@
 <script lang="ts">
     import {createEventDispatcher} from "svelte";
     import type {ChooseSetting, ModuleSetting,} from "../../../integration/types";
-    import {convertToSpacedString, spaceSeperatedNames} from "../../../theme/theme_config";
     import Dropdown from "./common/Dropdown.svelte";
 
     export let setting: ModuleSetting;
 
-    const cSetting = setting as ChooseSetting;
+    const cSetting = setting as ChooseSetting & {choiceLabels?: Record<string, string>};
 
     const dispatch = createEventDispatcher();
 
@@ -21,7 +20,8 @@
         on:change={handleChange}
         bind:value={cSetting.value}
         options={cSetting.choices}
-        name={cSetting.name === "LayoutMode" ? cSetting.displayName || "Layout Mode" : cSetting.name}
+        labels={cSetting.choiceLabels}
+        name={cSetting.displayName || cSetting.name}
     />
 </div>
 

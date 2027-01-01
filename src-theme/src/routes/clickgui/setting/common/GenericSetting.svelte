@@ -3,6 +3,7 @@
     import BooleanSetting from "../BooleanSetting.svelte";
     import ChoiceSetting from "../ChoiceSetting.svelte";
     import ChooseSetting from "../ChooseSetting.svelte";
+    import PursuitOrderSetting from "../PursuitOrderSetting.svelte";
     import ConfigurableSetting from "../ConfigurableSetting.svelte";
     import FloatRangeSetting from "../FloatRangeSetting.svelte";
     import FloatSetting from "../FloatSetting.svelte";
@@ -36,7 +37,11 @@
     {:else if setting.valueType === "FILE"}
         <FileSetting bind:setting={setting} on:change/>
     {:else if setting.valueType === "CHOOSE"}
-        <ChooseSetting bind:setting={setting} on:change/>
+        {#if setting.name === "PursuitOrder"}
+            <PursuitOrderSetting bind:setting on:change/>
+        {:else}
+            <ChooseSetting bind:setting on:change/>
+        {/if}
     {:else if setting.valueType === "MULTI_CHOOSE"}
         <MultiChooseSetting {path} bind:setting={setting} on:change/>
     {:else if setting.valueType === "TOGGLEABLE"}

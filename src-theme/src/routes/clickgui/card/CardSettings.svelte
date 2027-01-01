@@ -5,6 +5,7 @@
     import {escapeLayer} from "../../../integration/escape";
     import {listen} from "../../../integration/ws";
     import GenericSetting from "../setting/common/GenericSetting.svelte";
+    import ConfigurableSettingEditor from "../setting/ConfigurableSetting.svelte";
     import BindSetting from "../setting/bind/BindSetting.svelte";
     import CardSwitch from "./CardSwitch.svelte";
     import CardSlider from "./CardSlider.svelte";
@@ -134,7 +135,12 @@
                                 onchange={number => {field.value = number; save(i)}}/>
                         {:else}
                             {#key editorRevision}
-                                <GenericSetting path={"clickgui." + module.name} bind:setting={config.value[i]} on:change={() => save(i)}/>
+                                {#if module.name === "AutoMace" && field.name === "Arbitration"}
+                                    <ConfigurableSettingEditor path="clickgui.AutoMace" hideExpandControl
+                                        bind:setting={config.value[i]} on:change={() => save(i)}/>
+                                {:else}
+                                    <GenericSetting path={"clickgui." + module.name} bind:setting={config.value[i]} on:change={() => save(i)}/>
+                                {/if}
                             {/key}
                         {/if}
                     </div>

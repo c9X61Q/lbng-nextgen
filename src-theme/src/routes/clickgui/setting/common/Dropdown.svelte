@@ -6,6 +6,8 @@
     export let name: string | null;
     export let options: string[];
     export let value: string;
+    export let labels: Record<string, string> | undefined = undefined;
+    $: optionText = (option: string) => labels?.[option] || ($spaceSeperatedNames ? convertToSpacedString(option) : option);
 
     const dispatch = createEventDispatcher();
 
@@ -77,9 +79,9 @@
     <div class="head" bind:this={dropdownHead} on:click={toggleExpanded}>
         {#if name !== null}
             <span class="text">{$spaceSeperatedNames ? convertToSpacedString(name) : name}
-                &bull; {$spaceSeperatedNames ? convertToSpacedString(value) : value}</span>
+                &bull; {optionText(value)}</span>
         {:else}
-            <span class="text">{$spaceSeperatedNames ? convertToSpacedString(value) : value}</span>
+            <span class="text">{optionText(value)}</span>
         {/if}
     </div>
 
@@ -91,7 +93,7 @@
                         class:active={o === value}
                         on:click={() => updateValue(o)}
                 >
-                    {$spaceSeperatedNames ? convertToSpacedString(o) : o}
+                    {optionText(o)}
                 </div>
             {/each}
         </div>

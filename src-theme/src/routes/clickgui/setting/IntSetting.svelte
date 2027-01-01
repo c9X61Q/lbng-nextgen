@@ -46,7 +46,7 @@
 </script>
 
 <div class="setting" class:has-suffix={cSetting.suffix !== ""}>
-    <div class="name">{$spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name}</div>
+    <div class="name">{cSetting.displayName || ($spaceSeperatedNames ? convertToSpacedString(cSetting.name) : cSetting.name)}</div>
     <div class="value">
         <ValueInput valueType="int" value={cSetting.value}
                     on:change={(e) => apiSlider.set(e.detail.value)}/>

@@ -20,9 +20,7 @@ export function fieldText(module: string, field: ModuleSetting, zh: boolean) {
 }
 
 const macePages = [
-    ["Range", "TargetRange", "SilentRotation", "AutoMove", "AutoSwap", "PlayersOnly"],
-    ["SpearChase", "ElytraChase", "AirPearlStrike", "PearlBoost", "HighAltitude", "Inventory"],
-    ["ShieldSmash", "WindBurstChain", "WindChargeClutch"]
+    ["Arbitration"], ["Projectiles"], ["Elytra"], ["Weapons"]
 ];
 
 // Keep indices into the original tree so nested editors always update the actual setting.
@@ -31,8 +29,11 @@ export function pagesFor(module: string, values: ModuleSetting[], zh: boolean) {
     if (module === "AutoMace") {
         const groups = macePages.map(names => names.map(name => values.findIndex(v => v.name === name)).filter(i => i >= 0));
         const used = new Set(groups.flat());
-        groups[2].push(...general.filter(i => !used.has(i)));
-        return groups.map((indices, i) => ({indices, title: (zh ? ["基础", "追击", "连招"] : ["Basic", "Chase", "Combo"])[i]}));
+        const titles = zh ? ["仲裁", "投掷物", "鞘翅", "武器"] : ["Priority", "Projectiles", "Elytra", "Weapons"];
+        return [
+            ...groups.map((indices, i) => ({indices, title: titles[i]})),
+            {indices: general.filter(i => !used.has(i)), title: zh ? "基础" : "General"}
+        ].filter(page => page.indices.length);
     }
     const grouped = (i: number) => ["CONFIGURABLE", "TOGGLEABLE", "CHOICE"].includes(values[i].valueType);
     return [

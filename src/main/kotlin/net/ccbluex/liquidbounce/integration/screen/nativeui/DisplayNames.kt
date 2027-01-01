@@ -44,6 +44,7 @@ internal fun chineseDisplayName(name: String): String {
     MODULE_NAMES_ZH[name]?.let { return it }
     VALUE_NAMES_ZH[name]?.let { return it }
 
+    if (" → " in name) return name.split(" → ").joinToString(" → ", transform = ::chineseDisplayName)
     return IDENTIFIER_WORDS.replace(name) { word -> WORDS_ZH[word.value.lowercase()] ?: word.value }
 }
 
@@ -56,8 +57,14 @@ private val VALUE_NAMES_ZH = mapOf(
     "TrackRange" to "空中追踪距离", "AutoMove" to "自动移动", "SilentRotation" to "静默转头",
     "AutoSwap" to "自动切换", "ShieldSmash" to "破盾锤", "WindBurstChain" to "风爆连锤", "WindChargeClutch" to "风弹落地保护",
     "SpearChase" to "突进长矛追击", "ElytraChase" to "鞘翅追击",
+    "Projectiles" to "投掷物", "Elytra" to "鞘翅", "Weapons" to "武器", "Spear" to "长矛",
+    "Arbitration" to "仲裁顺序", "PursuitOrder" to "追击优先级", "HeightFollowUp" to "抬升后接力",
+    "Technology" to "技术", "Geometry" to "几何算法", "NeuralNetwork" to "神经网络",
+    "AirborneBoost" to "珍珠风弹空中爬升", "PearlApproach" to "单投珍珠拉近距离",
+    "TriggerDistance" to "触发距离",
+    "FollowUpDelay" to "突击后续操作延迟",
     "AirPearlStrike" to "空中投珠追击",
-    "PearlBoost" to "珍珠风弹起飞", "HighAltitude" to "高空起飞",
+    "PearlBoost" to "珍珠风弹快速抬升／追击", "HighAltitude" to "高空起飞",
     "PlayersOnly" to "仅玩家",
     "AnchorSettleDelay" to "重生锚稳定延迟", "BorderWidth" to "边框宽度",
     "Monsters" to "怪物", "Settings" to "设置", "SettingsX" to "设置面板 X 坐标",

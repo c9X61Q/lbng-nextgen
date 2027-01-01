@@ -10,6 +10,8 @@
  */
 package net.ccbluex.liquidbounce.integration.screen.nativeui
 
+import net.ccbluex.liquidbounce.features.module.modules.combat.automace.PursuitOrder
+
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.liquidbounce.config.types.BindValue
 import net.ccbluex.liquidbounce.config.types.FileValue
@@ -442,7 +444,22 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
         val accent = if (paintingWorld) WorldStyle.accent.fade(worldOpacity) else FlatColors.accent
         val row = Rect(originX + left, originY + y, originX + left + width,
             originY + y + settingHeight(value))
+        val pursuitOrder = value.get() as? PursuitOrder
         when {
+            pursuitOrder != null -> {
+                val step = width / pursuitOrder.slots.size
+                val fill = if (paintingWorld) WorldStyle.field.fade(worldOpacity) else FlatColors.row
+                pursuitOrder.slots.forEachIndexed { index, option ->
+                    val start = left + step * index
+                    canvas.roundedRect(start + 1f, y + 4f, start + step - 8f, y + 30f, 5f, fill)
+                    canvas.text(optionDisplayName(option?.label ?: PursuitOrder.EMPTY), start + (step - 7f) / 2f,
+                        y + 12f, color, 0.98f, step - 12f, CardTextAlign.CENTER)
+                    if (index < pursuitOrder.slots.lastIndex) {
+                        canvas.text("→", start + step - 3f, y + 12f, color, 0.98f, 10f, CardTextAlign.CENTER)
+                    }
+                }
+                activeValueRegions += ValueRegion(panel.tag, value, row, row, owner)
+            }
             value is ToggleableValueGroup || value.valueType == ValueType.BOOLEAN -> {
                 val enabled = if (value is ToggleableValueGroup) value.enabled else value.get() == true
                 if (paintingWorld) {
@@ -1237,7 +1254,14 @@ open class SimpleClickGuiScreen(private val forceWorld: Boolean = false) : Scree
             }
             isChoiceValue(value) || value.valueType == ValueType.MULTI_CHOOSE ||
                 value.valueType == ValueType.NAMED_ITEM_LIST -> {
-                val choices = choicePopupFor(value)
+                val order = value.get() as? PursuitOrder
+                val choices = if (order == null) {
+                    choicePopupFor(value)
+                } else {
+                    val fraction = (x - region.control.left) / region.control.width
+                    val index = (fraction * order.slots.size).toInt().coerceIn(order.slots.indices)
+                    pursuitSlotPopup(value, order, index)
+                }
                 if (isWorldMode && region.owner != null && choices != null) {
                     val tag = choiceTagOf(region.owner, value.name)
                     worldChoicePopups[tag] = choices
