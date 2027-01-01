@@ -139,6 +139,8 @@ sealed class ClientShaders(val type: ShaderType) : ShaderSource {
         @JvmField
         val ItemChamsTrail = "item_chams_trail"("shaders/item_chams/trail.frag")
 
+        val HandOutline = "hand_outline"("shaders/item_chams/outline.frag")
+
         @JvmField
         val RoundedRect = "rounded_rect"("shaders/circle/rounded_rect.fsh")
 

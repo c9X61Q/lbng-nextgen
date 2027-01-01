@@ -99,7 +99,8 @@ public abstract class MixinLivingEntityRenderer<T extends LivingEntity, S extend
         int overlay, int tintedColor,
         @Nullable UvMapping uvMapping, int outlineColor,
         Operation<Void> original,
-        @Local(argsOnly = true, name = "state") S state
+        @Local(argsOnly = true, name = "state") S state,
+        @Local(argsOnly = true) CameraRenderState camera
     ) {
         if (ModuleLogoffSpot.INSTANCE.isLogoffEntity(state)) {
             tintedColor = ESP_TRUE_SIGHT_REQUIREMENT_COLOR;
@@ -117,6 +118,7 @@ public abstract class MixinLivingEntityRenderer<T extends LivingEntity, S extend
             overlay, tintedColor,
             uvMapping, outlineColor
         );
+        ModuleHitAfterimage.capture(((EntityRenderStateAddition) state).liquid_bounce$getEntity(), model, o, poseStack.last(), camera);
     }
 
     @ModifyReturnValue(method = "getRenderType", at = @At("RETURN"))

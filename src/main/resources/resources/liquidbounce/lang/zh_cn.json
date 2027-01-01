@@ -662,6 +662,8 @@
   "liquidbounce.module.handDerp.description": "不断在主手和副手之间切换。",
   "liquidbounce.module.hats.description": "在玩家头顶上方渲染帽子。",
   "liquidbounce.module.highJump.description": "允许你跳得更高。",
+  "liquidbounce.module.handOutline.description": "为第一人称的双手和手持物品添加双色动态描边、辉光和填充。",
+  "liquidbounce.module.hitAfterimage.description": "玩家或生物受击时，在原处留下逐渐淡出的残影。",
   "liquidbounce.module.hitFX.description": "攻击目标时触发特殊效果。",
   "liquidbounce.module.hitbox.description": "扩大目标的命中框。",
   "liquidbounce.module.holeESP.description": "检测并显示水晶PvP的安全点。",

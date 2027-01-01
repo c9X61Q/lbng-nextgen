@@ -213,6 +213,8 @@ import net.ccbluex.liquidbounce.features.module.modules.render.debug.ModuleDebug
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeCam
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeLook
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFullBright
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHitAfterimage
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHoleESP
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemChams
@@ -694,6 +696,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleMobOwners,
             ModuleMusic,
             ModuleMurderMystery,
+            ModuleHitAfterimage,
             ModuleHitFX,
             ModuleNametags,
             ModuleCombineMobs,
@@ -721,6 +724,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleDebug,
             ModuleZoom,
             ModuleItemChams,
+            ModuleHandOutline,
             ModuleCrystalView,
             ModuleSkinChanger,
             ModuleProtectionZones,

@@ -415,6 +415,12 @@ object ClientRenderPipelines {
     @JvmStatic
     fun quads(noDepthTest: Boolean) = if (noDepthTest) Quads else QuadsDepthTested
 
+    val HitAfterimage = newPipeline("hit_afterimage") {
+        posColorSnippet(PrimitiveTopology.QUADS)
+        forWorldRender(noDepthTest = false)
+        withCull(true)
+    }
+
     private val QuadsRelativeToCamera = newPipeline("quads_relative_to_camera") {
         withSnippet(RenderPipelines.DEBUG_FILLED_SNIPPET)
         relativePosColorSnippet(PrimitiveTopology.QUADS)
@@ -647,6 +653,18 @@ object ClientRenderPipelines {
             withUniformBuffer(ClientUniformDefine.ITEM_CHAMS_EFFECTS)
         }
         withColorTargetState(ColorTargetState.DEFAULT)
+        withDepthStencilState(optional())
+    }
+
+    val HandOutline = newPipeline("hand_outline") {
+        screenQuadSnippet()
+        withFragmentShader(ClientShaders.Fragment.HandOutline)
+        withBindGroupLayout {
+            withSampler("capture")
+            withSampler("depthTex")
+            withUniformBuffer(ClientUniformDefine.HAND_OUTLINE)
+        }
+        withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT))
         withDepthStencilState(optional())
     }
 

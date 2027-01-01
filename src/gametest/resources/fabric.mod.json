@@ -21,6 +21,7 @@
       "net.ccbluex.liquidbounce.gametest.LocalConfigTrackingGameTest",
       "net.ccbluex.liquidbounce.gametest.HoleFillerBudgetGameTest",
       "net.ccbluex.liquidbounce.gametest.HitFXSoundRegistryGameTest",
+      "net.ccbluex.liquidbounce.gametest.HandAndHitEffectsGameTest",
       "net.ccbluex.liquidbounce.gametest.KillAuraGameTest",
       "net.ccbluex.liquidbounce.gametest.EspGlowGameTest",
       "net.ccbluex.liquidbounce.gametest.CrystalAura2GameTest",
