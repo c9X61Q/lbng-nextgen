@@ -55,7 +55,7 @@ internal fun ModuleAutoMace.updateFlight(p: LocalPlayer): Boolean {
 
 private fun ModuleAutoMace.followPearl(p: LocalPlayer, elapsed: Int): Boolean {
     observePearl(p, elapsed)
-    val slot = charge(p)
+    val slot = charge(p, hotbarOnly = true)
     if (slot < 0 || elapsed <= 2 || !pearlBoost.get()) return false
     val eye = checkNotNull(pearlEye)
     val velocity = checkNotNull(pearlVelocity)

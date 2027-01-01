@@ -10,6 +10,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.inventory.InventoryManager
 import net.ccbluex.liquidbounce.features.module.modules.combat.automace.ModuleAutoMace.Phase
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
@@ -29,17 +30,9 @@ internal fun ModuleAutoMace.findStartTarget(p: LocalPlayer): Boolean {
     val ready = active || climb
     if (!ready) return false
     val radius = if (canChase || pair || approach) maxOf(targetRange, range) else range
-    val searchRadius = if (climb) maxOf(radius, climbTriggerDistance) else radius
-    target =
-        p.level()
-            .getEntitiesOfClass(
-                LivingEntity::class.java,
-                p.boundingBox.inflate(searchRadius, maxOf(32.0, searchRadius), searchRadius),
-            ) { enemy ->
-                valid(enemy) && p.hasLineOfSight(enemy) &&
-                    (climb && canTriggerClimb(p, enemy) || active && inRange(p, enemy, radius, !onGround))
-            }
-            .minWithOrNull(compareBy<LivingEntity> { !(climb && canTriggerClimb(p, it)) }.thenBy(p::distanceToSqr))
+    val candidates = targetSelector.targets()
+    target = candidates.firstOrNull { climb && canTriggerClimb(p, it) && p.hasLineOfSight(it) }
+        ?: candidates.firstOrNull { active && inRange(p, it, radius, !onGround) && p.hasLineOfSight(it) }
     if (target == null) return false
     return if (onGround) {
         enter(Phase.AIM)
@@ -73,6 +66,8 @@ internal fun ModuleAutoMace.prepareLaunch(p: LocalPlayer) {
         reset(p)
         return
     }
+    stageWindCharges(p)
+    if (InventoryManager.isInventoryOpen) return
     if (tryPassiveClimb(p, enemy, weaponSlot) || isAimingProjectile) return
     if (!inRange(p, enemy, radius, false)) {
         reset(p)
@@ -130,10 +125,12 @@ private fun ModuleAutoMace.planLaunch(
 }
 
 private fun ModuleAutoMace.launchWindCharge(p: LocalPlayer, weaponSlot: Int) {
+    if (InventoryManager.isInventoryOpen) return
     val down = Rotation(p.yRot, 90.0f).normalize()
     if (!aimProjectile(down)) return
     if (heldSlot < 0) equip(p, weaponSlot)
-    val slot = charge(p)
+    if (InventoryManager.isInventoryOpen) return
+    val slot = charge(p, hotbarOnly = true)
     if (slot < 0 || !useProjectile(p, slot, RotationManager.actualServerRotation)) {
         reset(p)
         return

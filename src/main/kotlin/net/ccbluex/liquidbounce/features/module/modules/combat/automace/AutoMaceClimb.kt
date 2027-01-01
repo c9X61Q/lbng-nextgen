@@ -88,7 +88,7 @@ private fun ModuleAutoMace.climbRoute(
 
 internal fun ModuleAutoMace.followClimb(p: LocalPlayer, elapsed: Int, destination: Vec3) {
     if (!highAltitude.get() || elapsed < climbFireAt) return
-    val slot = charge(p)
+    val slot = charge(p, hotbarOnly = true)
     if (slot < 0) return
     val source = checkNotNull(pearlEye)
     val velocity = checkNotNull(pearlVelocity)

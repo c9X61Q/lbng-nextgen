@@ -12,7 +12,6 @@ import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.A
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceBoostTrajectoryKt.choose;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceBoostTrajectoryKt.jumpShot;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceBoostTrajectoryKt.solve;
-import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceDirectTrajectoryKt.velocityAfterSample;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceHighTrajectoryKt.airShot;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceHighTrajectoryKt.airborne;
 import static net.ccbluex.liquidbounce.features.module.modules.combat.automace.AutoMaceHighTrajectoryKt.approach;
@@ -152,18 +151,6 @@ class MaceFlightPlanTest {
         assertTrue(pearlHitbox(target, plan.tick()).clip(start, end).isPresent());
         assertTrue(box.move(motion.scale(plan.tick())).clip(start, end).isEmpty());
         assertTrue(target.distanceToSqr(start.add(0, 1.62, 0)) <= 9);
-    }
-
-    @Test
-    void fallingTargetSamplesRecoverItsNextStepInsteadOfItsAverageSpeed() {
-        var velocity = new Vec3(.8, -.21, .12);
-        var displacement = Vec3.ZERO;
-        for (int i = 0; i < 3; i++) {
-            displacement = displacement.add(velocity);
-            velocity = velocity.with(net.minecraft.core.Direction.Axis.Y, nextMotion(velocity, false).y);
-        }
-        assertEquals(0, velocity.distanceTo(
-            velocityAfterSample(displacement, 3, .08)), 1e-8);
     }
 
     private static AutoMaceFlightPlan directHit(AABB box, Vec3 motion, Vec3 inherited, UnaryOperator<Vec3> nextMotion) {

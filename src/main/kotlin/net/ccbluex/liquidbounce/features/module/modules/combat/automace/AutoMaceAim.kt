@@ -58,7 +58,11 @@ internal fun ModuleAutoMace.canStrike(p: LocalPlayer, reach: Double, box: AABB):
 }
 
 internal fun ModuleAutoMace.aim(rotation: Rotation) =
-    RotationManager.setRotationTarget(rotations.toRotationTarget(rotation), Priority.IMPORTANT_FOR_USAGE_3, this)
+    RotationManager.setRotationTarget(
+        rotations.toRotationTarget(rotation, considerInventory = true),
+        Priority.IMPORTANT_FOR_USAGE_3,
+        this,
+    )
 
 internal fun ModuleAutoMace.aimProjectile(rotation: Rotation): Boolean {
     aim(rotation)

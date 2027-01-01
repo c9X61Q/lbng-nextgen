@@ -99,7 +99,7 @@ internal fun ModuleAutoMace.updateAirPearl(p: LocalPlayer): Boolean {
     if (!airChargeThrown) {
         observePearl(p, elapsed)
         if (elapsed >= 2) {
-            val slot: Int = charge(p)
+            val slot: Int = charge(p, hotbarOnly = true)
             val shot =
                 airShot(
                     checkNotNull(pearlVelocity),

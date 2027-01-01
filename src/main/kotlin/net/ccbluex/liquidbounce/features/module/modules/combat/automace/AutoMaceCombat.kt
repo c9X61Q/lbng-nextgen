@@ -179,19 +179,9 @@ internal fun ModuleAutoMace.selectNextTarget(p: LocalPlayer) {
             Math.min(radius, if (spear(p) >= 0) 18.0 else 8.0)
         }
     val previous = target
-    target =
-        p.level()
-            .getEntitiesOfClass(
-                LivingEntity::class.java,
-                p.getBoundingBox().inflate(pursuit, 50.0, pursuit),
-                { e ->
-                    e !== previous &&
-                        valid(e) &&
-                        inRange(p, e, pursuit, true) &&
-                        p.hasLineOfSight(e)
-                },
-            )
-            .minByOrNull(p::distanceToSqr)
+    target = targetSelector.targets().firstOrNull {
+        it !== previous && inRange(p, it, pursuit, true) && p.hasLineOfSight(it)
+    }
     if (
         target == null &&
             previous != null &&

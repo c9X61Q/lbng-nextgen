@@ -67,6 +67,7 @@ internal fun migrateAutoMaceSettings(config: JsonObject) {
         null
     }
     val groups = arrayOf(
+        "Target" to settings("CustomTargets" to stored["CustomTargets"]),
         "Projectiles" to settings(
             "PearlBoost" to stored["PearlBoost"],
             "PearlApproach" to stored["PearlBoost"],

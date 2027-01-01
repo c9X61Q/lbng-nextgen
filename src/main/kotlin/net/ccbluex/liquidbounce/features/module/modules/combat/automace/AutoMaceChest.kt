@@ -10,6 +10,8 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.network.sendCloseInventory
+import net.ccbluex.liquidbounce.utils.inventory.InventoryManager
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
@@ -31,6 +33,7 @@ internal fun ModuleAutoMace.swapChest(p: LocalPlayer, source: Int) {
     if (!empty) pickup(p, source)
     pickup(p, CHEST_SLOT)
     if (!p.inventoryMenu.getCarried().isEmpty()) pickup(p, source)
+    if (InventoryManager.isInventoryOpenServerSide) p.connection.sendCloseInventory()
 }
 
 private fun ModuleAutoMace.pickup(p: LocalPlayer, slot: Int) {
@@ -56,7 +59,7 @@ internal fun ModuleAutoMace.restoreChest(p: LocalPlayer?, reset: Boolean = false
                 return
             }
         } else if (!stowedElytra.isEmpty && ItemStack.isSameItem(stowedElytra, stored) &&
-            ItemStack.isSameItemSameComponents(savedChest, chest)
+            ItemStack.isSameItem(savedChest, chest)
         ) {
             swapChest(p, chestSource)
         }

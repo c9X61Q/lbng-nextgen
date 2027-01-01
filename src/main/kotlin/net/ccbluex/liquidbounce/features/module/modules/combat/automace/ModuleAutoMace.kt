@@ -10,6 +10,10 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.combat.automace
 
+import net.ccbluex.liquidbounce.utils.inventory.InventoryManager
+import net.ccbluex.liquidbounce.utils.combat.Targets
+import net.ccbluex.liquidbounce.utils.combat.TargetPriority
+import net.ccbluex.liquidbounce.utils.combat.TargetSelector
 import net.ccbluex.liquidbounce.utils.combat.CustomTargets
 import net.ccbluex.liquidbounce.utils.client.SilentHotbar
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
@@ -49,7 +53,11 @@ import net.minecraft.world.phys.Vec3
 object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal const val PEARL_STRIKE_WINDOW: Int = 6
 
-    private val targets = tree(CustomTargets(this, combat = true))
+    internal val targetSelector = tree(object : TargetSelector(TargetPriority.DISTANCE) {
+        private val customTargets = tree(CustomTargets(ModuleAutoMace, combat = true))
+
+        override fun enemyConfiguration(): Set<Targets> = customTargets.combatTargets
+    })
     internal val range by float("Range", 3f, 1f..5f, "m").mapReadOnly(Float::toDouble)
     internal val targetRange by float("TargetRange", 50f, 3f..50f, "m").mapReadOnly(Float::toDouble)
     internal val autoMove by boolean("AutoMove", true)
@@ -109,7 +117,6 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal var closeBoost: Boolean = false
     internal var pearlRelayTarget: Vec3? = null
     internal var arrivalTick: Int = -1
-    internal var pearlTargetSample: AutoMacePearlTargetSample? = null
     internal val CHEST_SLOT: Int = InventoryMenu.ARMOR_SLOT_START + 1
     internal var chestSource: Int = -1
     internal var savedChest: ItemStack = ItemStack.EMPTY
@@ -132,6 +139,7 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     internal var windImpactY: Double = Double.POSITIVE_INFINITY
     internal var windLaunchTick: Int = -1
     internal var chargeSlot: Int = -1
+    internal val stagedProjectiles = mutableListOf<AutoMaceStagedProjectile>()
     internal var nextStab: Int = 0
     internal var chaseAtApex: Boolean = false
     internal var phase: Phase = Phase.READY
@@ -209,13 +217,22 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
     }
 
     internal fun projectile(p: LocalPlayer, slot: Int, rotation: Rotation): Boolean {
-        val direction: Rotation = rotation.normalize()
+        if (InventoryManager.isInventoryOpen) {
+            isAimingProjectile = true
+            return false
+        }
+        if (slot in Inventory.SELECTION_SIZE..<Inventory.INVENTORY_SIZE) {
+            isAimingProjectile = stageProjectile(p, slot)
+            return false
+        }
+        val direction = rotation.normalize()
         isAimingProjectile = !aimProjectile(direction)
         if (isAimingProjectile) return false
         return useProjectile(p, slot, RotationManager.actualServerRotation)
     }
 
     internal fun useProjectile(p: LocalPlayer, slot: Int, rotation: Rotation): Boolean {
+        if (InventoryManager.isInventoryOpen) return false
         val hand =
             (if (slot == Inventory.SLOT_OFFHAND) HotbarItemSlot.OFFHAND else HotbarItemSlot.SLOT_0)
                 .useHand
@@ -238,7 +255,7 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
         return e != null &&
             e.isAlive() &&
             !e.isRemoved() &&
-            targets.shouldAttack(e)
+            targetSelector.validate(e)
     }
 
     internal fun reset(p: LocalPlayer?) {
@@ -249,6 +266,7 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
         if (p != null && mc.gameMode != null) {
             restoreEquipment(p)
         }
+        stagedProjectiles.clear()
         SilentHotbar.resetSlot(this)
         if (p != null) mc.gameMode?.ensureHasSentCarriedItem()
         borrowedWeapon = ItemStack.EMPTY
@@ -265,7 +283,6 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
         pearlRelayTarget = null
         closeBoost = false
         arrivalTick = -1
-        pearlTargetSample = null
         climbTarget = null
         climbFireAt = 0
         windLaunchTick = -1
@@ -298,6 +315,9 @@ object ModuleAutoMace : ClientModule("AutoMace", ModuleCategories.COMBAT) {
             val current = inventory.getItem(heldSlot)
             val matching = if (borrowedWeapon.isEmpty) current.isEmpty else current.`is`(borrowedWeapon.item)
             if (matching) swap(p, borrowed, heldSlot)
+        }
+        for (staged in stagedProjectiles.asReversed()) {
+            if (staged.canRestore(p)) swap(p, staged.source, staged.hotbar)
         }
         if (original >= 0 && inventory.selectedSlot == heldSlot) select(p, original)
     }

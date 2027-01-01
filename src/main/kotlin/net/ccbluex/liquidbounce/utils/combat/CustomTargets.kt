@@ -14,7 +14,8 @@ internal class CustomTargets(parent: EventListener, combat: Boolean = false) : T
         else enumSetOf(Targets.PLAYERS, Targets.HOSTILE, Targets.ANGERABLE, Targets.WATER_CREATURE, Targets.INVISIBLE),
     )
 
-    fun shouldAttack(entity: Entity) = entity.shouldBeAttacked(if (enabled) targets else GlobalSettingsTarget.combat)
+    val combatTargets: Set<Targets>
+        get() = if (enabled) targets else GlobalSettingsTarget.combat
 
     fun shouldShow(entity: Entity) = entity.shouldBeShown(if (enabled) targets else GlobalSettingsTarget.visual)
 }
