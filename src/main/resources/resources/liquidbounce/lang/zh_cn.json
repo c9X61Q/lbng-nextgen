@@ -665,7 +665,7 @@
   "liquidbounce.module.handOutline.description": "为第一人称的双手和手持物品添加双色动态描边、辉光和填充。",
   "liquidbounce.module.hitAfterimage.description": "玩家或生物受击时，在原处留下逐渐淡出的残影。",
   "liquidbounce.module.weaponModel.description": "用本地 Block Delta 资源包的刀皮替换第一人称主手的剑或斧头模型。",
-  "liquidbounce.module.weaponModel.packPath.description": "填写资源目录或 ZIP 的路径。留空时自动读取 config/model 或 JAR 内置资源包。",
+  "liquidbounce.module.weaponModel.packPath.description": "填写资源目录或 ZIP 的路径。留空时默认从 config/model 读取。",
   "liquidbounce.module.weaponModel.weapon.description": "选择资源包里对应的 w01 至 w19 模型。",
   "liquidbounce.module.weaponModel.packAnimations.description": "使用资源包的第一人称手臂和拔刀、攻击、待机、检视动作。",
   "liquidbounce.module.weaponModel.inspectKey.description": "在第一人称播放检视刀皮的动作。",

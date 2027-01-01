@@ -145,9 +145,7 @@ internal class BlockDeltaSkin(
                     loadFrom(gameDirectory.resolve(path), selection)?.let { return it }
                 }
             }
-            return loadFrom(models, selection)
-                ?: loadFrom(models / ARCHIVE, selection)
-                ?: BundledBlockDeltaPack.find(gameDirectory)?.let { loadFrom(it, selection) }
+            return loadFrom(models, selection) ?: loadFrom(models / ARCHIVE, selection)
         }
 
         private fun loadFrom(pack: Path, selection: String): BlockDeltaSkin? = when {

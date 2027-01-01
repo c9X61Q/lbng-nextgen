@@ -909,7 +909,7 @@
   "liquidbounce.module.cameraFilter.description": "Applies a colour filter to the camera.",
   "liquidbounce.module.viewModel.description": "Adjusts the position of items in first person.",
   "liquidbounce.module.weaponModel.description": "Replaces your first-person main-hand sword or axe with a knife skin from a local Block Delta pack.",
-  "liquidbounce.module.weaponModel.packPath.description": "Path to a pack folder or ZIP. Leave empty for automatic selection from config/model or the bundled pack.",
+  "liquidbounce.module.weaponModel.packPath.description": "Path to the pack folder or ZIP. Leave empty to use config/model/blockdelta-config-assets.zip.",
   "liquidbounce.module.weaponModel.weapon.description": "Selects the matching w01–w19 model from the pack.",
   "liquidbounce.module.weaponModel.packAnimations.description": "Uses the pack's first-person hands and its equip, attack, idle, and inspect animations.",
   "liquidbounce.module.weaponModel.inspectKey.description": "Plays the knife inspection animation in first person.",

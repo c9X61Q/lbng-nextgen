@@ -22,7 +22,6 @@ import dev.detekt.gradle.DetektCreateBaselineTask
 import groovy.json.JsonOutput
 import java.time.Duration
 import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.bundling.Zip
 import org.gradle.internal.os.OperatingSystem
 import org.gradle.jvm.tasks.Jar
 import org.jetbrains.dokka.gradle.workers.ProcessIsolation
@@ -331,29 +330,8 @@ val buildTheme = tasks.register<Exec>("buildTheme") {
     outputs.dir("src-theme/dist")
 }
 
-val configuredBlockDeltaPack = providers.gradleProperty("blockDeltaPack").orNull?.let(::file)
-require(configuredBlockDeltaPack == null || configuredBlockDeltaPack.isFile) {
-    "The blockDeltaPack property must point to a local Block Delta ZIP."
-}
-val blockDeltaPack = configuredBlockDeltaPack ?: file("blockdelta-config-assets.zip").takeIf { it.isFile }
-val bundledBlockDeltaPack = blockDeltaPack?.let { pack ->
-    tasks.register<Zip>("bundleBlockDeltaPack") {
-        archiveFileName = "blockdelta-config-assets.zip"
-        destinationDirectory = layout.buildDirectory.dir("bundled-weapon-model")
-        from(zipTree(pack)) {
-            include("**/weapon/**/*.bin", "**/weapon/**/*.bin.lod", "**/weapon/**/*.json", "**/textures/**/*.png")
-            exclude("**/sounds-manifest.json")
-        }
-    }
-}
-
 tasks.processResources {
     dependsOn(buildTheme)
-    if (bundledBlockDeltaPack != null) {
-        from(bundledBlockDeltaPack.flatMap { it.archiveFile }) {
-            into("resources/liquidbounce/weaponmodel")
-        }
-    }
     from("src-theme/dist") {
         into("resources/liquidbounce/themes/liquidbounce")
     }

@@ -25,7 +25,6 @@ import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.BlockDeltaSkin
-import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.BundledBlockDeltaPack
 import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.ModuleWeaponModel
 import net.minecraft.client.CameraType
 import net.minecraft.world.InteractionHand
@@ -61,7 +60,7 @@ class WeaponModelGameTest : SingleplayerGameTest({
             }
             ticks(20)
             val vanilla = screenshot("weapon-model-vanilla")
-            setSkin(fixture.toString(), 1)
+            setSkin(fixture, 1)
             ticks(4)
             val equipped = screenshot("weapon-model-imported")
             check(equipped.fixturePixels() > 400) { "The fixture did not replace the vanilla sword" }
@@ -74,17 +73,14 @@ class WeaponModelGameTest : SingleplayerGameTest({
             }
             client { ModuleHandOutline.enabled = false }
 
-            setSkin(fixture.toString(), 2)
+            setSkin(fixture, 2)
             ticks(4)
             val fallback = screenshot("weapon-model-missing-skin")
             check(fallback.fixturePixels() == 0 && fallback.swordTipPixels() > 100) {
                 "The unavailable skin did not restore the vanilla model"
             }
 
-            val externalPack = System.getenv("LBNG_TEST_WEAPON_PACK")
-            if (externalPack != null || BundledBlockDeltaPack.find(directory) != null) {
-                verifyAnimatedPack(directory, externalPack.orEmpty(), vanilla)
-            }
+            System.getenv("LBNG_TEST_WEAPON_PACK")?.let { verifyAnimatedPack(directory, it, vanilla) }
         }
     } finally {
         Files.deleteIfExists(fixture)
@@ -92,6 +88,7 @@ class WeaponModelGameTest : SingleplayerGameTest({
 })
 
 private fun GameTestScope.verifyAnimatedPack(directory: Path, configured: String, vanilla: BufferedImage) {
+    val archive = Path.of(configured)
     for (skin in ModuleWeaponModel.Skin.entries) {
         val model = checkNotNull(BlockDeltaSkin.load(directory, skin.id, configured)) { "Missing real skin ${skin.id}" }
         checkNotNull(model.tracks) { "Missing first-person tracks for ${skin.id}" }
@@ -101,13 +98,13 @@ private fun GameTestScope.verifyAnimatedPack(directory: Path, configured: String
     }
     run("item replace entity $playerName weapon.offhand with air")
     for (number in listOf(1, 7, 13, 19)) {
-        setSkin(configured, number)
+        setSkin(archive, number)
         ticks(40)
         val preview = screenshot("block-delta-weapon-$number")
         check(vanilla.changedOnRight(preview) > 400) { "The real skin $number did not reach the frame" }
     }
 
-    setSkin(configured, 1)
+    setSkin(archive, 1)
     ticks(5)
     val equip = screenshot("block-delta-equip")
     ticks(35)
@@ -127,15 +124,15 @@ private fun GameTestScope.verifyAnimatedPack(directory: Path, configured: String
     }
 
     client { ModuleHandOutline.enabled = false }
-    setSkin(configured, 6)
+    setSkin(archive, 6)
     ticks(60)
     input.pressKey(InputConstants.KEY_Y)
     ticks(26)
     screenshot("block-delta-inspect-props")
 }
 
-private fun GameTestScope.setSkin(pack: String, weapon: Int) = client {
-    ModuleWeaponModel.containedValues.single { value -> value.name == "PackPath" }.setByString(pack)
+private fun GameTestScope.setSkin(pack: Path, weapon: Int) = client {
+    ModuleWeaponModel.containedValues.single { value -> value.name == "PackPath" }.setByString(pack.toString())
     ModuleWeaponModel.containedValues.single { value -> value.name == "Weapon" }.setByString(
         ModuleWeaponModel.Skin.entries[weapon - 1].tag
     )
