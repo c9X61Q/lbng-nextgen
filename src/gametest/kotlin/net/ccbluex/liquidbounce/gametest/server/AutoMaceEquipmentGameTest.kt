@@ -19,6 +19,7 @@
 package net.ccbluex.liquidbounce.gametest.server
 
 import java.util.concurrent.atomic.AtomicBoolean
+import net.ccbluex.gametest.harness.GameTestScope
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.gametest.harness.action.awaitServer
 import net.ccbluex.liquidbounce.event.EventListener
@@ -39,51 +40,62 @@ import net.minecraft.world.item.Items
 
 class AutoMaceWindStorageGameTest : SingleplayerGameTest({
     context.restoring(ModuleAutoMace) {
-        val y = origin.y
-        val source = Inventory.SELECTION_SIZE + 4
-        run("gamemode survival $playerName")
-        run("difficulty easy")
-        run("fill -4 ${y - 1} -4 4 ${y - 1} 6 minecraft:stone")
-        run("tp $playerName 0.5 $y 0.5 0 0")
-        run("item replace entity $playerName hotbar.0 with minecraft:iron_sword")
-        run("item replace entity $playerName hotbar.2 with minecraft:mace")
-        run("item replace entity $playerName inventory.4 with minecraft:wind_charge 2")
-        run("summon minecraft:husk 0.5 $y 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
-        awaitClient("the wind charges and mace to arrive") { mc ->
-            val player = checkNotNull(mc.player)
-            player.onGround() && player.inventory.getItem(source).item == Items.WIND_CHARGE &&
-                player.inventory.getItem(2).item == Items.MACE &&
-                checkNotNull(mc.level).entitiesForRendering().any { it is Husk && it.isAlive }
-        }
-        ticks(10)
-        configure(ModuleAutoMace, "Inventory" to true)
-        val swapped = AtomicBoolean()
-        val usedAfterClose = AtomicBoolean()
-        val usedWhileOpen = AtomicBoolean()
-        val listener = object : EventListener {}
-        listener.on(PacketEvent::class.java) { event ->
-            if (event.origin == TransferOrigin.OUTGOING && !event.isCancelled) {
-                when (event.packet) {
-                    is ServerboundContainerClickPacket -> swapped.set(true)
-                    is ServerboundUseItemPacket -> {
-                        if (InventoryManager.isInventoryOpen) {
-                            usedWhileOpen.set(true)
-                        } else if (swapped.get()) {
-                            usedAfterClose.set(true)
-                        }
+        testStoredEquipment()
+    }
+})
+
+private fun GameTestScope.testStoredEquipment() {
+    val y = origin.y
+    val source = Inventory.SELECTION_SIZE + 4
+    val maceSource = Inventory.SELECTION_SIZE + 5
+    run("gamemode survival $playerName")
+    run("difficulty easy")
+    run("fill -4 ${y - 1} -4 4 ${y - 1} 6 minecraft:stone")
+    run("tp $playerName 0.5 $y 0.5 0 0")
+    run("item replace entity $playerName hotbar.0 with minecraft:iron_sword")
+    run("item replace entity $playerName inventory.5 with minecraft:mace")
+    run("item replace entity $playerName inventory.4 with minecraft:wind_charge 2")
+    run("summon minecraft:husk 0.5 $y 2.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b}")
+    awaitClient("the wind charges and mace to arrive") { mc ->
+        val player = checkNotNull(mc.player)
+        player.onGround() && player.inventory.getItem(source).item == Items.WIND_CHARGE &&
+            player.inventory.getItem(maceSource).item == Items.MACE &&
+            checkNotNull(mc.level).entitiesForRendering().any { it is Husk && it.isAlive }
+    }
+    ticks(10)
+    configure(ModuleAutoMace, "Inventory" to true)
+    val swapped = AtomicBoolean()
+    val usedAfterClose = AtomicBoolean()
+    val usedWhileOpen = AtomicBoolean()
+    val listener = object : EventListener {}
+    listener.on(PacketEvent::class.java) { event ->
+        if (event.origin == TransferOrigin.OUTGOING && !event.isCancelled) {
+            when (event.packet) {
+                is ServerboundContainerClickPacket -> swapped.set(true)
+                is ServerboundUseItemPacket -> {
+                    if (InventoryManager.isInventoryOpen) {
+                        usedWhileOpen.set(true)
+                    } else if (swapped.get()) {
+                        usedAfterClose.set(true)
                     }
                 }
             }
-        }.use {
-            enable(ModuleAutoMace)
-            awaitClient("a staged wind charge to launch after the inventory closes") { usedAfterClose.get() }
-            awaitClient("the wind charge launch") { mc -> checkNotNull(mc.player).deltaMovement.y > 0.4 }
-            disable(ModuleAutoMace)
         }
-        check(!usedWhileOpen.get()) { "the wind charge was used before the inventory closed" }
-        awaitServer("items entity $playerName inventory.4 minecraft:wind_charge")
+    }.use {
+        enable(ModuleAutoMace)
+        awaitClient("a staged wind charge to launch after the inventory closes") { usedAfterClose.get() }
+        awaitClient("the launch with the mace in the hotbar") { mc ->
+            val player = checkNotNull(mc.player)
+            player.deltaMovement.y > 0.4 && (0..<Inventory.SELECTION_SIZE).any {
+                player.inventory.getItem(it).item == Items.MACE
+            }
+        }
+        disable(ModuleAutoMace)
     }
-})
+    check(!usedWhileOpen.get()) { "the wind charge was used before the inventory closed" }
+    awaitServer("items entity $playerName inventory.4 minecraft:wind_charge")
+    awaitServer("items entity $playerName inventory.5 minecraft:mace")
+}
 
 class AutoMaceChestRestoreGameTest : SingleplayerGameTest({
     val source = Inventory.SELECTION_SIZE + 3

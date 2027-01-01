@@ -63,7 +63,9 @@ internal fun ModuleAutoMace.startGlide(p: LocalPlayer, reach: Double): Boolean {
             })
             .copy()
     if (!wearing) swapChest(p, source)
-    if (!usableWings(p.getItemBySlot(EquipmentSlot.CHEST)) || !p.tryToStartFallFlying()) {
+    if (InventoryManager.isInventoryOpen || !p.inventoryMenu.carried.isEmpty ||
+        !usableWings(p.getItemBySlot(EquipmentSlot.CHEST)) || !p.tryToStartFallFlying()
+    ) {
         restoreChest(p, reset = true)
         return false
     }
@@ -124,7 +126,7 @@ internal fun ModuleAutoMace.tryLunge(p: LocalPlayer, reach: Double): Boolean {
 private fun ModuleAutoMace.lungeRotation(p: LocalPlayer, delta: Vec3, level: Int): Rotation? {
     val motion = p.deltaMovement
     val exitY = p.y + minOf(0.0, delta.y + 2)
-    val time = PlayerSimulationCache.getSimulationForLocalPlayer().simulateBetween(0..23)
+    val time = PlayerSimulationCache.getSimulationForLocalPlayer().simulateBetween(1..24)
         .takeWhile { it.pos.y > exitY }
         .count()
     val travel = (1 - Math.pow(0.91, maxOf(4, time).toDouble())) / 0.09

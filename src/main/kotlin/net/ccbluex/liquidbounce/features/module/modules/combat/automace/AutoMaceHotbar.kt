@@ -71,25 +71,30 @@ internal fun ModuleAutoMace.stageProjectile(p: LocalPlayer, source: Int): Boolea
     if (!inventory || source !in Inventory.SELECTION_SIZE..<Inventory.INVENTORY_SIZE) return false
     val item = p.inventory.getItem(source)
     if (item.isEmpty || stagedProjectiles.any { it.item == item.item }) return false
-    val hotbar = projectileHotbar(p) ?: return false
+    val hotbar = spareHotbar(p) ?: return false
     val staged = AutoMaceStagedProjectile(source, hotbar, item.item, p.inventory.getItem(hotbar).copy())
     swap(p, source, hotbar)
     stagedProjectiles.add(staged)
     return true
 }
 
-private fun ModuleAutoMace.projectileHotbar(p: LocalPlayer): Int? {
-    val candidates = (0..<Inventory.SELECTION_SIZE).filter { slot ->
-        slot != p.inventory.selectedSlot && slot != heldSlot && slot != chargeSlot &&
-            slot != maceHotbar && slot != axeHotbar && slot != chestSource && !hasStagedProjectile(slot)
+internal fun ModuleAutoMace.spareHotbar(p: LocalPlayer): Int? {
+    val candidates = (0..<Inventory.SELECTION_SIZE).filterNot {
+        it == p.inventory.selectedSlot || isReservedHotbar(it)
     }
     return candidates.firstOrNull { p.inventory.getItem(it).isEmpty }
         ?: candidates.firstOrNull { slot ->
             val item = p.inventory.getItem(slot)
             val essential = item.item == Items.WIND_CHARGE || item.item == Items.ENDER_PEARL ||
                 item.item == Items.MACE || item.item == Items.ELYTRA
-            !essential && !item.has(DataComponents.PIERCING_WEAPON) && !item.`is`(ItemTags.AXES)
+            !essential && !item.has(DataComponents.PIERCING_WEAPON) &&
+                !item.`is`(ItemTags.AXES) && !item.`is`(ItemTags.SWORDS)
         }
 }
 
-internal fun ModuleAutoMace.hasStagedProjectile(slot: Int): Boolean = stagedProjectiles.any { it.hotbar == slot }
+internal fun ModuleAutoMace.isReservedHotbar(slot: Int): Boolean =
+    slot == heldSlot || slot == chargeSlot || slot == maceHotbar || slot == axeHotbar ||
+        slot == chestSource || stagedProjectiles.any { it.hotbar == slot }
+
+internal fun ModuleAutoMace.hasBorrowedFrom(slot: Int): Boolean =
+    slot == maceSource || slot == axeSource || stagedProjectiles.any { it.source == slot }

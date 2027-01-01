@@ -44,7 +44,7 @@ internal fun ModuleAutoMace.findStartTarget(p: LocalPlayer): Boolean {
 
 private fun ModuleAutoMace.enterAirChase(p: LocalPlayer): Boolean {
     val slot = weapon(p)
-    if (slot < 0 || mace(p) < 0) return false
+    if (slot < 0 || mace(p, hotbarOnly = true) < 0) return false
     equip(p, slot)
     peakY = p.y + p.fallDistance
     enter(Phase.TRACK)
@@ -52,22 +52,26 @@ private fun ModuleAutoMace.enterAirChase(p: LocalPlayer): Boolean {
 }
 
 internal fun ModuleAutoMace.prepareLaunch(p: LocalPlayer) {
-    val weaponSlot = weapon(p)
     val pearlSlot = pearl(p)
     val glider = wings(p) >= 0
     val spear = spear(p) >= 0
     val enemy = target
     val extended = spear || pearlSlot >= 0 || glider || projectilePursuit && pearlApproach
     val radius = if (extended) maxOf(range, targetRange) else range
-    val hasGear = weaponSlot >= 0 && mace(p) >= 0
+    val hasGear = mace(p) >= 0
     if (
         !hasGear || !p.onGround() || ticks > 60 || enemy == null || !valid(enemy) || !p.hasLineOfSight(enemy)
     ) {
         reset(p)
         return
     }
+    if (!stageMace(p) || InventoryManager.isInventoryOpen) return
+    stageAxe(p)
+    if (InventoryManager.isInventoryOpen) return
     stageWindCharges(p)
     if (InventoryManager.isInventoryOpen) return
+    val weaponSlot = weapon(p)
+    if (weaponSlot < 0) return
     if (tryPassiveClimb(p, enemy, weaponSlot) || isAimingProjectile) return
     if (!inRange(p, enemy, radius, false)) {
         reset(p)

@@ -23,7 +23,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.enchantment.Enchantments
 
 internal fun ModuleAutoMace.weapon(p: LocalPlayer): Int {
-    if (!autoSwap) return mace(p)
+    if (!autoSwap) return mace(p, hotbarOnly = true)
     val sword: Int = find(p, { s -> s.`is`(ItemTags.SWORDS) })
     if (sword >= 0) return sword
     val fast: Int = fastHotbar(p)
@@ -31,7 +31,7 @@ internal fun ModuleAutoMace.weapon(p: LocalPlayer): Int {
     val item: Int = find(p, ModuleAutoMace::fastItem)
     if (item >= 0) return item
     val spare: Int = find(p, { it.isEmpty })
-    return if (spare >= 0) spare else mace(p)
+    return if (spare >= 0) spare else mace(p, hotbarOnly = true)
 }
 
 internal fun ModuleAutoMace.fastItem(item: ItemStack): Boolean {
