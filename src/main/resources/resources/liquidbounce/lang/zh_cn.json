@@ -667,6 +667,8 @@
   "liquidbounce.module.weaponModel.description": "用本地 Block Delta 资源包的刀皮替换第一人称主手的剑或斧头模型。",
   "liquidbounce.module.weaponModel.packPath.description": "填写资源目录或 ZIP 的路径。留空时默认从 config/model 读取。",
   "liquidbounce.module.weaponModel.weapon.description": "选择资源包里对应的 w01 至 w19 模型。",
+  "liquidbounce.module.weaponModel.packAnimations.description": "使用资源包的第一人称手臂和拔刀、攻击、待机、检视动作。",
+  "liquidbounce.module.weaponModel.inspectKey.description": "在第一人称播放检视刀皮的动作。",
   "liquidbounce.module.weaponModel.messages.missingPack": "找不到 %s。请把 blockdelta-config-assets.zip 放到 config/model，或填写 PackPath，然后重新开启模块。",
   "liquidbounce.module.weaponModel.messages.invalidPack": "无法加载 %s，请检查模型包和客户端日志。",
   "liquidbounce.module.hitFX.description": "攻击目标时触发特殊效果。",

@@ -22,10 +22,15 @@ package net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel
 import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
+import com.mojang.blaze3d.platform.InputConstants
 import com.mojang.math.Axis
 import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.config.types.list.Tagged
+import net.ccbluex.liquidbounce.event.events.GameTickEvent
+import net.ccbluex.liquidbounce.event.events.KeyboardKeyEvent
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
+import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
+import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.render.withPush
@@ -36,22 +41,123 @@ import net.ccbluex.liquidbounce.utils.item.isSword
 import net.ccbluex.liquidbounce.utils.render.registerTexture
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState
+import net.minecraft.client.renderer.state.level.PlayerRenderState
+import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.Identifier
+import net.minecraft.util.ARGB
+import net.minecraft.util.Util
 import net.minecraft.world.entity.HumanoidArm
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import org.joml.Matrix4f
 
 object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, aliases = listOf("KnifeSkin")) {
     private val weapon by enumChoice("Weapon", Skin.REMODEL)
     private val packPath by text("PackPath", "")
     private val scale by float("Scale", 1f, 0.35f..2f, "x")
     private val enchantmentGlint by boolean("EnchantmentGlint", true)
+    private val usePackAnimations by boolean("PackAnimations", true)
+    private val animationSpeed by float("AnimationSpeed", 1f, 0.5f..2f, "x")
+    private val handScale by float("HandScale", 0.8f, 0.5f..1.5f, "x")
+    private val inspectKey by bind("InspectKey", InputConstants.KEY_Y)
 
     private var loaded: LoadedSkin? = null
     private var attempted: Selection? = null
+    private var visibleItem: Item? = null
+    private var visibleSlot = -1
+    private var inspectRequestTime: Long? = null
+
+    @Suppress("unused")
+    private val inspectHandler = handler<KeyboardKeyEvent> { event ->
+        if (usePackAnimations && event.screen == null && mc.options.cameraType.isFirstPerson &&
+            inspectKey.matchesKeyPress(event)
+        ) {
+            inspectRequestTime = Util.getMillis()
+        }
+    }
+
+    @Suppress("unused")
+    private val worldHandler = handler<WorldChangeEvent> { hideAnimation() }
+
+    @Suppress("unused")
+    private val tickHandler = handler<GameTickEvent> {
+        if (!mc.options.cameraType.isFirstPerson) hideAnimation()
+    }
 
     override fun onDisabled() {
         attempted = null
+        hideAnimation()
         releaseTextures()
+    }
+
+    @JvmStatic
+    fun updateVisibility(state: FirstPersonHandsAndItemsRenderState) {
+        if (running && (state.isScoping || !state.handRenderSelection.renderMainHand || !replaces(state.mainHandItem))) {
+            hideAnimation()
+        }
+    }
+
+    private fun hideAnimation() {
+        loaded?.playback?.hide()
+        visibleItem = null
+        visibleSlot = -1
+        inspectRequestTime = null
+    }
+
+    private fun replaces(item: ItemStack) = !item.isEmpty && (item.isSword || item.isAxe)
+
+    @JvmStatic
+    @Suppress("LongParameterList")
+    fun submitAnimated(
+        player: PlayerRenderState,
+        state: FirstPersonHandsAndItemsRenderState,
+        item: ItemStack,
+        poses: PoseStack,
+        nodes: SubmitNodeCollector,
+        light: Int,
+        attack: Float,
+    ): Boolean {
+        if (!running || !replaces(item)) return false
+        if (!usePackAnimations) {
+            hideAnimation()
+            return false
+        }
+        val skin = getSkin() ?: return false
+        val playback = skin.playback ?: return false
+        val avatar = player.avatarRenderState ?: return false
+        val slot = mc.player?.inventory?.selectedSlot ?: -1
+        val now = Util.getMillis()
+        val inspect = inspectRequestTime?.let { now - it <= 250L } == true
+        inspectRequestTime = null
+        playback.update(now, attack, inspect, visibleItem !== item.item || visibleSlot != slot, animationSpeed)
+        visibleItem = item.item
+        visibleSlot = slot
+
+        val mirrored = avatar.mainArm == HumanoidArm.LEFT
+        val glint = enchantmentGlint && item.hasFoil()
+        val track = skin.tracks?.boneClips?.get(playback.clip)
+        val rest = skin.tracks?.boneClips?.get(skin.tracks.idle)
+        val matrices = skin.skeleton.sample(track ?: rest, playback.seconds, track == null || playback.looping)
+        poses.withPush {
+            scale(if (mirrored) 1f else -1f, 1f, -1f)
+            withPush {
+                mulPose(playback.hands[0])
+                scale(scale, scale, scale)
+                skin.submitMeshes(skin.meshes, this, nodes, glint, light, OverlayTexture.NO_OVERLAY, matrices, mirrored)
+            }
+            for (prop in skin.props) {
+                val window = prop.windows[playback.clip] ?: continue
+                if (playback.seconds !in window) continue
+                val propPose = prop.skeleton.sample(prop.tracks[playback.clip], playback.seconds, loop = false)
+                withPush {
+                    scale(scale, scale, scale)
+                    skin.submitMeshes(prop.meshes, this, nodes, false, light, OverlayTexture.NO_OVERLAY, propPose, mirrored)
+                }
+            }
+            WeaponHands.submit(avatar, this, nodes, light, playback, state.offHandItem.isEmpty, handScale)
+        }
+        return true
     }
 
     @JvmStatic
@@ -63,7 +169,7 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
         light: Int,
         overlay: Int,
     ): Boolean {
-        if (!running || item.isEmpty || !(item.isSword || item.isAxe)) {
+        if (!running || !replaces(item)) {
             return false
         }
         val skin = getSkin() ?: return false
@@ -78,11 +184,7 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
             scale(modelScale, modelScale, modelScale)
 
             val glint = enchantmentGlint && item.hasFoil()
-            for (mesh in skin.meshes) {
-                val texture = skin.textures[mesh.textureIndex]
-                val type = if (glint) RenderTypes.entitySolidGlint(texture) else RenderTypes.entityCutout(texture, false)
-                nodes.submitCustomGeometry(this, type) { pose, vertices -> mesh.emit(vertices, pose, light, overlay) }
-            }
+            skin.submitMeshes(skin.meshes, this, nodes, glint, light, overlay, null, mirrored = false)
         }
         return true
     }
@@ -106,25 +208,41 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
             return null
         }
 
-        val textures = mutableListOf<Identifier>()
+        val textures = mutableListOf<LoadedTexture>()
         try {
-            for ((index, bytes) in model.textures.withIndex()) {
+            for ((index, texture) in model.textures.withIndex()) {
                 val id = LiquidBounce.identifier("weapon_model/$index")
-                val image = NativeImage.read(bytes)
+                val image = NativeImage.read(texture.base)
                 try {
+                    image.applyOpacity(texture)
                     image.registerTexture(id)
                 } catch (error: Exception) {
                     image.close()
                     throw error
                 }
-                textures.add(id)
+                textures.add(LoadedTexture(id, texture.translucent))
             }
         } catch (error: Exception) {
-            textures.forEach(mc.textureManager::release)
+            textures.forEach { mc.textureManager.release(it.id) }
             reportInvalidPack(selection, error)
             return null
         }
-        return LoadedSkin(model.meshes, textures).also { loaded = it }
+        return LoadedSkin(model.meshes, textures, model.skeleton, model.tracks, model.props).also { loaded = it }
+    }
+
+    private fun NativeImage.applyOpacity(texture: BlockDeltaSkin.Texture) {
+        val maskBytes = texture.mask
+        if (maskBytes != null && texture.cutoff != null) {
+            val threshold = (texture.cutoff * 255f).toInt().coerceIn(1, 254)
+            NativeImage.read(maskBytes).use { mask ->
+                for (y in 0 until height) for (x in 0 until width) {
+                    val alpha = ARGB.alpha(mask.getPixel(x * mask.width / width, y * mask.height / height))
+                    setPixel(x, y, ARGB.color(if (alpha >= threshold) 255 else 0, getPixel(x, y)))
+                }
+            }
+        } else if (texture.opaque) {
+            for (y in 0 until height) for (x in 0 until width) setPixel(x, y, ARGB.opaque(getPixel(x, y)))
+        }
     }
 
     private fun reportInvalidPack(selection: Selection, error: Exception) {
@@ -133,21 +251,52 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
     }
 
     private fun releaseTextures() {
-        loaded?.textures?.forEach(mc.textureManager::release)
+        loaded?.textures?.forEach { mc.textureManager.release(it.id) }
         loaded = null
     }
 
-    private fun BlockDeltaSkin.Mesh.emit(vertices: VertexConsumer, pose: PoseStack.Pose, light: Int, overlay: Int) {
-        for (index in indices.indices step 3) {
-            // The vanilla entity pipeline accepts quads. Repeating the third vertex yields one visible triangle.
-            appendVertex(vertices, pose, indices[index], light, overlay)
-            appendVertex(vertices, pose, indices[index + 1], light, overlay)
-            appendVertex(vertices, pose, indices[index + 2], light, overlay)
-            appendVertex(vertices, pose, indices[index + 2], light, overlay)
+    @Suppress("LongParameterList")
+    private fun LoadedSkin.submitMeshes(
+        meshes: List<BlockDeltaSkin.Mesh>,
+        poses: PoseStack,
+        nodes: SubmitNodeCollector,
+        glint: Boolean,
+        light: Int,
+        overlay: Int,
+        matrices: Array<Matrix4f>?,
+        mirrored: Boolean,
+    ) {
+        for (mesh in meshes) {
+            val texture = textures[mesh.textureIndex]
+            val type = when {
+                texture.translucent -> RenderTypes.entityTranslucent(texture.id, false)
+                glint -> RenderTypes.entitySolidGlint(texture.id)
+                else -> RenderTypes.entityCutout(texture.id, false)
+            }
+            val positions = if (matrices == null) mesh.vertices else mesh.skin(matrices)
+            nodes.submitCustomGeometry(poses, type) { pose, output ->
+                mesh.emit(output, pose, positions, light, overlay, mirrored)
+            }
         }
     }
 
-    private fun BlockDeltaSkin.Mesh.appendVertex(
+    @Suppress("LongParameterList")
+    private fun BlockDeltaSkin.Mesh.emit(
+        vertices: VertexConsumer, pose: PoseStack.Pose, positions: FloatArray, light: Int, overlay: Int, mirrored: Boolean,
+    ) {
+        for (index in indices.indices step 3) {
+            // The vanilla entity pipeline accepts quads. Repeating the third vertex yields one visible triangle.
+            val second = indices[index + if (mirrored) 2 else 1]
+            val third = indices[index + if (mirrored) 1 else 2]
+            appendVertex(positions, vertices, pose, indices[index], light, overlay)
+            appendVertex(positions, vertices, pose, second, light, overlay)
+            appendVertex(positions, vertices, pose, third, light, overlay)
+            appendVertex(positions, vertices, pose, third, light, overlay)
+        }
+    }
+
+    private fun appendVertex(
+        vertices: FloatArray,
         output: VertexConsumer,
         pose: PoseStack.Pose,
         index: Int,
@@ -164,7 +313,16 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
     }
 
     private data class Selection(val weapon: String, val path: String)
-    private class LoadedSkin(val meshes: List<BlockDeltaSkin.Mesh>, val textures: List<Identifier>)
+    private class LoadedTexture(val id: Identifier, val translucent: Boolean)
+    private class LoadedSkin(
+        val meshes: List<BlockDeltaSkin.Mesh>,
+        val textures: List<LoadedTexture>,
+        val skeleton: BlockDeltaSkin.Skeleton,
+        val tracks: BlockDeltaTracks?,
+        val props: List<BlockDeltaSkin.Prop>,
+    ) {
+        val playback = tracks?.let(::WeaponPlayback)
+    }
 
     internal enum class Skin(override val tag: String) : Tagged {
         REMODEL("w01 重塑"),

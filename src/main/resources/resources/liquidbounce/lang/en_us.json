@@ -911,6 +911,8 @@
   "liquidbounce.module.weaponModel.description": "Replaces your first-person main-hand sword or axe with a knife skin from a local Block Delta pack.",
   "liquidbounce.module.weaponModel.packPath.description": "Path to the pack folder or ZIP. Leave empty to use config/model/blockdelta-config-assets.zip.",
   "liquidbounce.module.weaponModel.weapon.description": "Selects the matching w01–w19 model from the pack.",
+  "liquidbounce.module.weaponModel.packAnimations.description": "Uses the pack's first-person hands and its equip, attack, idle, and inspect animations.",
+  "liquidbounce.module.weaponModel.inspectKey.description": "Plays the knife inspection animation in first person.",
   "liquidbounce.module.weaponModel.messages.missingPack": "%s is missing. Place blockdelta-config-assets.zip in config/model or set PackPath, then toggle WeaponModel.",
   "liquidbounce.module.weaponModel.messages.invalidPack": "Could not load %s. Check the model pack and the client log.",
   "liquidbounce.module.music.description": "A NetEase Cloud Music player built into the client.",

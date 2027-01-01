@@ -19,6 +19,7 @@
 
 package net.ccbluex.liquidbounce.gametest
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.GameTestScope
 import net.ccbluex.gametest.harness.SingleplayerGameTest
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
@@ -26,7 +27,9 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.BlockDeltaSkin
 import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.ModuleWeaponModel
 import net.minecraft.client.CameraType
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.component.SwingAnimation
 import java.awt.image.BufferedImage
 import java.io.DataOutputStream
 import java.nio.file.Files
@@ -77,23 +80,56 @@ class WeaponModelGameTest : SingleplayerGameTest({
                 "The unavailable skin did not restore the vanilla model"
             }
 
-            System.getenv("LBNG_TEST_WEAPON_PACK")?.let { configured ->
-                val archive = Path.of(configured)
-                for (skin in ModuleWeaponModel.Skin.entries) {
-                    checkNotNull(BlockDeltaSkin.load(directory, skin.id, configured)) { "Missing real skin ${skin.id}" }
-                }
-                for (number in listOf(1, 7, 13, 19)) {
-                    setSkin(archive, number)
-                    ticks(4)
-                    val preview = screenshot("block-delta-weapon-$number")
-                    check(vanilla.changedOnRight(preview) > 400) { "The real skin $number did not reach the frame" }
-                }
-            }
+            System.getenv("LBNG_TEST_WEAPON_PACK")?.let { verifyAnimatedPack(directory, it, vanilla) }
         }
     } finally {
         Files.deleteIfExists(fixture)
     }
 })
+
+private fun GameTestScope.verifyAnimatedPack(directory: Path, configured: String, vanilla: BufferedImage) {
+    val archive = Path.of(configured)
+    for (skin in ModuleWeaponModel.Skin.entries) {
+        val model = checkNotNull(BlockDeltaSkin.load(directory, skin.id, configured)) { "Missing real skin ${skin.id}" }
+        checkNotNull(model.tracks) { "Missing first-person tracks for ${skin.id}" }
+        if (skin in listOf(ModuleWeaponModel.Skin.BLACK_WOUND, ModuleWeaponModel.Skin.ELEGY)) {
+            check(model.props.isNotEmpty()) { "The inspect props were not loaded for ${skin.id}" }
+        }
+    }
+    run("item replace entity $playerName weapon.offhand with air")
+    for (number in listOf(1, 7, 13, 19)) {
+        setSkin(archive, number)
+        ticks(40)
+        val preview = screenshot("block-delta-weapon-$number")
+        check(vanilla.changedOnRight(preview) > 400) { "The real skin $number did not reach the frame" }
+    }
+
+    setSkin(archive, 1)
+    ticks(5)
+    val equip = screenshot("block-delta-equip")
+    ticks(35)
+    val idle = screenshot("block-delta-idle")
+    check(equip.changedOnRight(idle) > 400) { "The equip track did not move the model" }
+    input.pressKey(InputConstants.KEY_Y)
+    ticks(6)
+    check(idle.changedOnRight(screenshot("block-delta-inspect")) > 400) { "The inspect track did not move the model" }
+    client { it.player?.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false) }
+    ticks(5)
+    check(idle.changedOnRight(screenshot("block-delta-attack")) > 400) { "The attack track did not move the model" }
+
+    client { ModuleHandOutline.enabled = true }
+    ticks(30)
+    check(idle.changedOnRight(screenshot("block-delta-animated-outline")) > 100) {
+        "The animated arms and model did not reach the hand outline"
+    }
+
+    client { ModuleHandOutline.enabled = false }
+    setSkin(archive, 6)
+    ticks(60)
+    input.pressKey(InputConstants.KEY_Y)
+    ticks(26)
+    screenshot("block-delta-inspect-props")
+}
 
 private fun GameTestScope.setSkin(pack: Path, weapon: Int) = client {
     ModuleWeaponModel.containedValues.single { value -> value.name == "PackPath" }.setByString(pack.toString())

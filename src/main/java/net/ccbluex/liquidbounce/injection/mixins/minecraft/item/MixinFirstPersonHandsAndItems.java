@@ -109,7 +109,14 @@ public abstract class MixinFirstPersonHandsAndItems {
         ci.cancel();
     }
 
-    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER))
+    @Inject(method = "submitHandsWithItems", at = @At("HEAD"))
+    private void updateWeaponModelVisibility(float partialTicks, PoseStack poses, SubmitNodeCollector nodes,
+                                             PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+                                             CallbackInfo ci) {
+        ModuleWeaponModel.updateVisibility(state);
+    }
+
+    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER), cancellable = true)
     private void hookRenderFirstPersonItem(
         PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, float partialTicks, float xRot, InteractionHand hand, float attack, ItemStack itemStack, float inverseArmHeight, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, CallbackInfo ci) {
         if (GlobalSettingsViewModel.INSTANCE.getRunning()) {
@@ -132,6 +139,10 @@ public abstract class MixinFirstPersonHandsAndItems {
             } else if (offHand.getRunning()) {
                 liquid_bounce$applyTransformations(poseStack, offHand.getOffHandX(), offHand.getOffHandY(), offHand.getOffHandItemScale(), offHand.getOffHandPositiveX(), offHand.getOffHandPositiveY(), offHand.getOffHandPositiveZ());
             }
+        }
+        if (hand == InteractionHand.MAIN_HAND && ModuleWeaponModel.submitAnimated(playerState, state, itemStack, poseStack, submitNodeCollector, lightCoords, attack)) {
+            poseStack.popPose();
+            ci.cancel();
         }
     }
 
