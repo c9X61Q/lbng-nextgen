@@ -9,6 +9,7 @@
 /.gradle/
 /build/
 /run/
+/blockdelta-config-assets.zip
 /mcef/
 /logs/
 /.kotlin/
