@@ -26,6 +26,7 @@ import com.mojang.renderpearl.api.textures.FilterMode
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import net.ccbluex.liquidbounce.LiquidBounce
 import net.ccbluex.liquidbounce.features.module.MinecraftShortcuts
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemChams
 import net.ccbluex.liquidbounce.render.ClientRenderPipelines
 import net.ccbluex.liquidbounce.render.ClientUniformDefine
@@ -45,7 +46,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Renders the [ModuleItemChams] effect layer on top of the first person hands and items.
+ * Renders [ModuleItemChams] effects and [ModuleHandOutline] over the first person hands and items.
  *
  * The vanilla hand pass keeps rendering into the main render target untouched. The very same
  * [FeatureRenderDispatcher.PreparedFrame] is drawn a second time into an offscreen target, which
@@ -124,6 +125,7 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
     private var captured = false
     private var trailIndex = 0
     private var trailFresh = false
+    private var outlineUniform: CachedUniform<OutlineUniform>? = null
 
     /**
      * Draws the first person hands and items of [frame] into the capture target.
@@ -132,11 +134,17 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
      */
     @JvmStatic
     fun capture(frame: FeatureRenderDispatcher.PreparedFrame) {
-        if (!ModuleItemChams.Effects.running || frame.isEmpty) {
+        captured = false
+        if ((!ModuleItemChams.Effects.running && !ModuleHandOutline.running) || frame.isEmpty) {
+            return
+        }
+        val width = mc.window.width
+        val height = mc.window.height
+        if (width <= 0 || height <= 0) {
             return
         }
 
-        captureTarget.initAndGet().createRenderPass(
+        captureTarget.initAndGet(width, height).createRenderPass(
             { "$LABEL capture" },
             clearColor = Optional.of(Vector4f(0f, 0f, 0f, 0f)),
             clearDepth = OptionalDouble.of(0.0),
@@ -159,10 +167,6 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
         }
         captured = false
 
-        if (!ModuleItemChams.Effects.running) {
-            return
-        }
-
         val source = captureTarget.get()
         val sourceColor = source?.colorTextureView
         val sourceDepth = source?.depthTextureView
@@ -170,8 +174,20 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
             return
         }
 
+        if (ModuleItemChams.Effects.running) {
+            compositeItemChams(target, sourceColor, sourceDepth)
+        }
+        if (ModuleHandOutline.running) {
+            compositeOutline(target, sourceColor, sourceDepth)
+        }
+    }
+
+    private fun compositeItemChams(target: RenderTarget, sourceColor: GpuTextureView, sourceDepth: GpuTextureView) {
         val recolor = ModuleItemChams.Effects.Recolor.running
         val withTrail = ModuleItemChams.Effects.Trail.running && prepareTrailTargets()
+        if (!withTrail) {
+            trailFresh = false
+        }
         val data = uniformData(Util.getMillis() / 1000f, withTrail)
         val additive = data.flags and ADDITIVE_FLAGS != 0
         if (!additive && !recolor) {
@@ -201,13 +217,51 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
         }
     }
 
+    private fun compositeOutline(target: RenderTarget, sourceColor: GpuTextureView, sourceDepth: GpuTextureView) {
+        val outline = ModuleHandOutline
+        val data = OutlineUniform(
+            primaryColor = outline.primaryColor,
+            secondaryColor = outline.secondaryColor,
+            width = outline.width,
+            glowRadius = outline.glowRadius,
+            glow = if (outline.outlineOnly) 0f else outline.glow,
+            fill = if (outline.outlineOnly) 0f else outline.fill,
+            phase = (Util.getMillis() / 1000.0 * outline.speed % (2 * Math.PI)).toFloat(),
+        )
+        val uniform = outlineUniform ?: CachedUniform<OutlineUniform>(ClientUniformDefine.HAND_OUTLINE) { value ->
+            putVec4(value.primaryColor)
+            putVec4(value.secondaryColor)
+            putVec4(value.width, value.glowRadius, value.glow, value.fill)
+            putFloat(value.phase)
+        }.also { outlineUniform = it }
+        val slice = uniform.get(data)
+        target.createRenderPass({ "${LiquidBounce.CLIENT_NAME} HandOutline" }, useDepthAttachment = false).use { pass ->
+            pass.setPipeline(ClientRenderPipelines.HandOutline)
+            pass.setUniform("capture", sourceColor, linearSampler)
+            pass.setUniform("depthTex", sourceDepth, nearestSampler)
+            pass.setUniform(ClientUniformDefine.HAND_OUTLINE.uboName, slice)
+            pass.draw(3, 1, 0, 0)
+        }
+    }
+
+    fun releaseOutline() {
+        outlineUniform?.close()
+        outlineUniform = null
+        if (!ModuleItemChams.Effects.running) {
+            captured = false
+            captureTarget.close()
+        }
+    }
+
     @JvmStatic
     fun reset() {
-        captured = false
         trailFresh = false
         trailIndex = 0
-        captureTarget.close()
         trailTargets.forEach { it.close() }
+        if (!ModuleHandOutline.running) {
+            captured = false
+            captureTarget.close()
+        }
     }
 
     /**
@@ -320,6 +374,16 @@ object ItemChamsEffectRenderer : MinecraftShortcuts {
             pulseAmount = recolor.pulseAmount,
         )
     }
+
+    private data class OutlineUniform(
+        val primaryColor: Color4b,
+        val secondaryColor: Color4b,
+        val width: Float,
+        val glowRadius: Float,
+        val glow: Float,
+        val fill: Float,
+        val phase: Float,
+    )
 
     @Suppress("LongParameterList")
     private data class EffectsUniform(

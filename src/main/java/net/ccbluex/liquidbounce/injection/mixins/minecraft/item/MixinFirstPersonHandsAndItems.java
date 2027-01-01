@@ -27,6 +27,7 @@ import com.mojang.math.Axis;
 import net.ccbluex.liquidbounce.features.global.viewmodel.GlobalSettingsViewModel;
 import net.ccbluex.liquidbounce.features.global.viewmodel.SwingAnimationMode;
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleSwordBlock;
+import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.ModuleWeaponModel;
 import net.ccbluex.liquidbounce.interfaces.EntityRenderStateAddition;
 import net.ccbluex.liquidbounce.utils.item.ItemCategorizationsKt;
 import net.ccbluex.liquidbounce.utils.render.FirstPersonShieldTint;
@@ -66,10 +67,15 @@ public abstract class MixinFirstPersonHandsAndItems {
     private static float ITEM_POS_Y;
 
     @WrapOperation(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))
-    private void hookFirstPersonShieldTint(
+    private void hookFirstPersonItemAppearance(
         ItemStackRenderState instance, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, int outlineColor, Operation<Void> original,
-        @Local(argsOnly = true, name = "itemStack") ItemStack itemStack
+        @Local(argsOnly = true, name = "itemStack") ItemStack itemStack,
+        @Local(argsOnly = true, name = "hand") InteractionHand hand,
+        @Local(name = "arm") HumanoidArm arm
     ) {
+        if (hand == InteractionHand.MAIN_HAND && ModuleWeaponModel.submit(itemStack, arm, poseStack, submitNodeCollector, lightCoords, overlayCoords)) {
+            return;
+        }
         if (itemStack.getItem() instanceof ShieldItem) {
             FirstPersonShieldTint.render(
                 () -> original.call(instance, poseStack, submitNodeCollector, lightCoords, overlayCoords, outlineColor));
@@ -103,7 +109,14 @@ public abstract class MixinFirstPersonHandsAndItems {
         ci.cancel();
     }
 
-    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER))
+    @Inject(method = "submitHandsWithItems", at = @At("HEAD"))
+    private void updateWeaponModelVisibility(float partialTicks, PoseStack poses, SubmitNodeCollector nodes,
+                                             PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state,
+                                             CallbackInfo ci) {
+        ModuleWeaponModel.updateVisibility(state);
+    }
+
+    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER), cancellable = true)
     private void hookRenderFirstPersonItem(
         PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, float partialTicks, float xRot, InteractionHand hand, float attack, ItemStack itemStack, float inverseArmHeight, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, CallbackInfo ci) {
         if (GlobalSettingsViewModel.INSTANCE.getRunning()) {
@@ -126,6 +139,10 @@ public abstract class MixinFirstPersonHandsAndItems {
             } else if (offHand.getRunning()) {
                 liquid_bounce$applyTransformations(poseStack, offHand.getOffHandX(), offHand.getOffHandY(), offHand.getOffHandItemScale(), offHand.getOffHandPositiveX(), offHand.getOffHandPositiveY(), offHand.getOffHandPositiveZ());
             }
+        }
+        if (hand == InteractionHand.MAIN_HAND && ModuleWeaponModel.submitAnimated(playerState, state, itemStack, poseStack, submitNodeCollector, lightCoords, attack)) {
+            poseStack.popPose();
+            ci.cancel();
         }
     }
 

@@ -213,6 +213,8 @@ import net.ccbluex.liquidbounce.features.module.modules.render.debug.ModuleDebug
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeCam
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeLook
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFullBright
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHitAfterimage
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHoleESP
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemChams
@@ -249,6 +251,7 @@ import net.ccbluex.liquidbounce.features.module.modules.render.customambience.Mo
 import net.ccbluex.liquidbounce.features.module.modules.render.esp.ModuleESP
 import net.ccbluex.liquidbounce.features.module.modules.render.hats.ModuleHats
 import net.ccbluex.liquidbounce.features.module.modules.render.hitfx.ModuleHitFX
+import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.ModuleWeaponModel
 import net.ccbluex.liquidbounce.features.module.modules.render.jumpeffect.ModuleJumpEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.murdermystery.ModuleMurderMystery
 import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
@@ -694,6 +697,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleMobOwners,
             ModuleMusic,
             ModuleMurderMystery,
+            ModuleHitAfterimage,
             ModuleHitFX,
             ModuleNametags,
             ModuleCombineMobs,
@@ -721,6 +725,8 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleDebug,
             ModuleZoom,
             ModuleItemChams,
+            ModuleHandOutline,
+            ModuleWeaponModel,
             ModuleCrystalView,
             ModuleSkinChanger,
             ModuleProtectionZones,

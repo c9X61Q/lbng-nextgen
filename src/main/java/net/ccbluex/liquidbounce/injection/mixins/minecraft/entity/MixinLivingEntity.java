@@ -34,6 +34,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoJumpDel
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoGapple;
 import net.ccbluex.liquidbounce.features.module.modules.render.DoRender;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAntiBlind;
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHitAfterimage;
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoSwing;
 import net.ccbluex.liquidbounce.features.module.modules.render.hitfx.ModuleHitFX;
 import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ModuleScaffold;
@@ -52,6 +53,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -108,6 +110,11 @@ public abstract class MixinLivingEntity extends MixinEntity {
 
     @Shadow
     public abstract float getMaxHealth();
+
+    @Inject(method = "handleDamageEvent", at = @At("TAIL"))
+    private void captureHitAfterimage(DamageSource source, CallbackInfo ci) {
+        ModuleHitAfterimage.onDamage((LivingEntity) (Object) this);
+    }
 
     @ModifyReturnValue(method = "getMainHandItem", at = @At("RETURN"))
     private ItemStack applySilentHotbarForMainHand(ItemStack original) {
