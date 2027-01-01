@@ -22,6 +22,9 @@ package net.ccbluex.liquidbounce.gametest
 import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.gametest.harness.GameTestScope
 import net.ccbluex.gametest.harness.SingleplayerGameTest
+import net.ccbluex.liquidbounce.config.ConfigSystem
+import net.ccbluex.liquidbounce.config.types.FileDialogMode
+import net.ccbluex.liquidbounce.config.types.FileValue
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHandOutline
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.weaponmodel.BlockDeltaSkin
@@ -60,7 +63,18 @@ class WeaponModelGameTest : SingleplayerGameTest({
             }
             ticks(20)
             val vanilla = screenshot("weapon-model-vanilla")
-            setSkin(fixture, 1)
+            client {
+                val picker = ModuleWeaponModel.containedValues.single { it.name == "PackPath" } as FileValue
+                check(picker.dialogMode == FileDialogMode.OPEN_FILE && picker.supportedExtensions == setOf("zip")) {
+                    "PackPath does not open the system ZIP picker"
+                }
+                val legacyConfig = ConfigSystem.serializeValueGroup(ModuleWeaponModel)
+                legacyConfig.getAsJsonArray("value").map { it.asJsonObject }
+                    .single { it.get("name").asString == "PackPath" }.addProperty("value", "\"$fixture\"")
+                ConfigSystem.deserializeValueGroup(ModuleWeaponModel, legacyConfig)
+                check(picker.get().toPath() == fixture) { "A quoted path from an existing config did not migrate" }
+                ModuleWeaponModel.enabled = true
+            }
             ticks(4)
             val equipped = screenshot("weapon-model-imported")
             check(equipped.fixturePixels() > 400) { "The fixture did not replace the vanilla sword" }
@@ -90,7 +104,9 @@ class WeaponModelGameTest : SingleplayerGameTest({
 private fun GameTestScope.verifyAnimatedPack(directory: Path, configured: String, vanilla: BufferedImage) {
     val archive = Path.of(configured)
     for (skin in ModuleWeaponModel.Skin.entries) {
-        val model = checkNotNull(BlockDeltaSkin.load(directory, skin.id, configured)) { "Missing real skin ${skin.id}" }
+        val model = checkNotNull(BlockDeltaSkin.load(directory, skin.id, "\"$configured\"")) {
+            "Missing real skin ${skin.id}"
+        }
         checkNotNull(model.tracks) { "Missing first-person tracks for ${skin.id}" }
         if (skin in listOf(ModuleWeaponModel.Skin.BLACK_WOUND, ModuleWeaponModel.Skin.ELEGY)) {
             check(model.props.isNotEmpty()) { "The inspect props were not loaded for ${skin.id}" }

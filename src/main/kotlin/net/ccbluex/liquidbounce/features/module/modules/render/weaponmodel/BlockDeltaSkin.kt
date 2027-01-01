@@ -134,15 +134,16 @@ internal class BlockDeltaSkin(
 
         fun load(gameDirectory: Path, selection: String, configuredPath: String): BlockDeltaSkin? {
             val models = gameDirectory / "config/model"
-            if (configuredPath.isNotBlank()) {
-                return loadFrom(gameDirectory.resolve(configuredPath), selection)
+            val path = configuredPath.trimPackPath()
+            if (path.isNotEmpty()) {
+                return loadFrom(gameDirectory.resolve(path), selection)
             }
 
             val override = models / "blockdelta_path.txt"
             if (Files.isRegularFile(override)) {
-                val path = readBytes(override, MAX_METADATA_BYTES).decodeToString().trim()
-                if (path.isNotEmpty()) {
-                    loadFrom(gameDirectory.resolve(path), selection)?.let { return it }
+                val overridePath = readBytes(override, MAX_METADATA_BYTES).decodeToString().trimPackPath()
+                if (overridePath.isNotEmpty()) {
+                    loadFrom(gameDirectory.resolve(overridePath), selection)?.let { return it }
                 }
             }
             return loadFrom(models, selection) ?: loadFrom(models / ARCHIVE, selection)
@@ -354,3 +355,5 @@ internal class BlockDeltaSkin(
         }
     }
 }
+
+internal fun String.trimPackPath(): String = trim().removeSurrounding("\"").removeSurrounding("'").trim()

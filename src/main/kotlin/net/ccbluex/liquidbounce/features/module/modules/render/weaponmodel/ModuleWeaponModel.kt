@@ -51,10 +51,13 @@ import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import org.joml.Matrix4f
+import java.io.File
 
 object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, aliases = listOf("KnifeSkin")) {
     private val weapon by enumChoice("Weapon", Skin.REMODEL)
-    private val packPath by text("PackPath", "")
+    private val packPath = file("PackPath", supportedExtensions = setOf("zip")).apply {
+        onChange { File(it.path.trimPackPath()) }
+    }
     private val scale by float("Scale", 1f, 0.35f..2f, "x")
     private val enchantmentGlint by boolean("EnchantmentGlint", true)
     private val usePackAnimations by boolean("PackAnimations", true)
@@ -190,7 +193,7 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
     }
 
     private fun getSkin(): LoadedSkin? {
-        val selection = Selection(weapon.id, packPath.trim())
+        val selection = Selection(weapon.id, packPath.get().path)
         if (attempted == selection) {
             return loaded
         }
@@ -198,7 +201,13 @@ object ModuleWeaponModel : ClientModule("WeaponModel", ModuleCategories.RENDER, 
         releaseTextures()
 
         val model = try {
-            BlockDeltaSkin.load(mc.gameDirectory.toPath(), selection.weapon, selection.path)
+            // Picker selections inside the client folder use FileValue's relative path format.
+            val path = if (selection.path.isNotEmpty() && packPath.absoluteFile.exists()) {
+                packPath.absoluteFile.path
+            } else {
+                selection.path
+            }
+            BlockDeltaSkin.load(mc.gameDirectory.toPath(), selection.weapon, path)
                 ?: run {
                     notification(name, message("missingPack", selection.weapon), NotificationEvent.Severity.ERROR)
                     return null
